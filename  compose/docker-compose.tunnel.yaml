@@ -1,0 +1,47 @@
+# Adds cloudflared so Slack can reach ONLY the callback webhooks, with no
+# inbound port open on the VM. Kept as its own file so the base stack (and
+# local testing) never needs Cloudflare credentials.
+#
+# On the VM, in .env:
+#   COMPOSE_FILE=docker-compose.yaml:docker-compose.kind.yaml:docker-compose.tunnel.yaml
+#
+# Routing (which hostname and paths are exposed) lives in cloudflared/config.yaml.
+
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION}
+    restart: unless-stopped
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --metrics
+      - 127.0.0.1:2000
+      - --config
+      - /etc/cloudflared/config.yaml
+      - run
+    depends_on:
+      n8n:
+        condition: service_healthy
+    volumes:
+      - ./cloudflared/config.yaml:/etc/cloudflared/config.yaml:ro
+    secrets:
+      - cloudflared_credentials
+    networks:
+      # edge only: outbound to Cloudflare, and a route to n8n:5678.
+      # No access to the backend network, so no path to Postgres.
+      edge: {}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+secrets:
+  cloudflared_credentials:
+    file: ./secrets/cloudflared-credentials.json

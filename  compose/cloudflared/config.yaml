@@ -1,0 +1,31 @@
+# cloudflared ingress rules. Committed to Git: it contains no secrets
+# (the tunnel UUID is an identifier, the credentials file is a Docker secret).
+#
+# Two hostnames on one tunnel (cloudflared uses the first rule that matches):
+#
+#  1. n8n.lefrancis.org        Slack callbacks ONLY. Everything except the two webhook
+#                              paths gets a 404 at cloudflared, before reaching n8n.
+#       Slack Interactivity Request URL : https://n8n.lefrancis.org/webhook/slack-approval
+#       Slack slash command /investigate: https://n8n.lefrancis.org/webhook/slack-investigate
+#       (n8n Webhook nodes must use the paths  slack-approval  and  slack-investigate)
+#
+#  2. n8n-admin.lefrancis.org  The n8n editor. MUST sit behind a Cloudflare Access
+#                              application (allow only your identity) before the stack is
+#                              started. See compose/README.md.
+#
+# If you change a hostname here, change SUBDOMAIN / EDITOR_SUBDOMAIN / DOMAIN_NAME in .env too.
+
+tunnel: REPLACE_WITH_TUNNEL_UUID
+credentials-file: /run/secrets/cloudflared_credentials
+
+ingress:
+  # Allow only the two Slack callback endpoints on the webhook hostname
+  - hostname: n8n.lefrancis.org
+    path: ^/webhook/slack-(approval|investigate)$
+    service: http://n8n:5678
+
+  # The editor, on its own hostname (protected by Cloudflare Access)
+  - hostname: n8n-admin.lefrancis.org
+    service: http://n8n:5678
+
+  - service: http_status:404
