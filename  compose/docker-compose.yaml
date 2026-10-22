@@ -99,7 +99,7 @@ services:
       EXECUTIONS_DATA_MAX_AGE: "336"          # hours (14 days)
       EXECUTIONS_DATA_PRUNE_MAX_COUNT: "10000"
       # CA for the kind API server: uncomment once the CA file exists
-      # NODE_EXTRA_CA_CERTS: /certs/kind-ca.crt
+      NODE_EXTRA_CA_CERTS: /certs/kind-ca.crt
     secrets:
       - n8n_db_password
       - n8n_encryption_key
