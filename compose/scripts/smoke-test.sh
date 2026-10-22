@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Verifies the running stack: databases, role boundaries, no published Postgres
-# port, n8n health. Run from anywhere after `docker compose up -d`.
+# port, n8n health. Run it with `task stack:smoke` (the Taskfile tells docker compose
+# which files and which .env to use).
 #
 # We connect with `-h postgres` (the container's own service name) rather than
 # 127.0.0.1, because the official image trusts localhost connections. Going
 # through the service name forces real password authentication.
 set -uo pipefail
+
+[[ -n ${COMPOSE_FILE:-} ]] || { echo "Run this through the Taskfile: task stack:smoke" >&2; exit 1; }
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 

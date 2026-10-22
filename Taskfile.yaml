@@ -1,0 +1,254 @@
+# Everything that starts or applies something. Run `task` to list the tasks, from the repo root.
+# Settings come from .env in this folder (cp .env.example .env). Install task with scripts/install-tools.sh.
+version: "3"
+
+dotenv: [".env"]
+
+vars:
+  CLUSTER: kuberesolve              # also named in k8s/kind-config.yaml (cluster name and certSAN)
+  KC: kubectl --context kind-kuberesolve
+  API_URL: https://kuberesolve-control-plane:6443
+  SECRETS: compose/secrets
+  # Which compose files run is decided here, so there is no COMPOSE_FILE to edit by hand:
+  #   always the base stack; + tunnel once its credentials exist; + kind once the cluster exists.
+  COMPOSE_FILES:
+    sh: |
+      d={{.ROOT_DIR}}/compose
+      f=$d/docker-compose.yaml
+      if [ -s $d/secrets/cloudflared-credentials.json ]; then f=$f:$d/docker-compose.tunnel.yaml; fi
+      if [ -s $d/certs/kind-ca.crt ] && docker network inspect kind >/dev/null 2>&1; then f=$f:$d/docker-compose.kind.yaml; fi
+      echo $f
+
+# Every `docker compose` run from a task (or from compose/scripts/smoke-test.sh) uses these.
+env:
+  COMPOSE_FILE: "{{.COMPOSE_FILES}}"
+  COMPOSE_ENV_FILES: "{{.ROOT_DIR}}/.env"
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  # ---------------------------------------------------------------- platform stack (n8n, Postgres, cloudflared)
+
+  secrets:
+    desc: Generate compose/secrets/* (never overwrites existing files)
+    cmds:
+      - bash compose/scripts/gen-secrets.sh
+
+  stack:up:
+    desc: Start n8n, Postgres and (when present) cloudflared and the kind link, then run the smoke test
+    cmds:
+      - task: secrets
+      - echo "compose files $COMPOSE_FILE"
+      - docker compose config -q
+      - docker compose pull
+      - docker compose up -d
+      - |
+        echo "Waiting for the services to become healthy (up to 3 minutes)"
+        for i in $(seq 1 36); do
+          docker compose ps | grep -Eq 'health: starting|unhealthy' || break
+          sleep 5
+        done
+        docker compose ps
+      - task: stack:smoke
+
+  stack:smoke:
+    desc: Check databases, role boundaries, exposure and n8n health
+    cmds:
+      - bash compose/scripts/smoke-test.sh
+
+  stack:down:
+    desc: Stop the stack (keeps the data volumes)
+    cmds:
+      - docker compose down
+
+  dc:
+    desc: "Run any docker compose command with the right files and .env, e.g.  task dc -- logs -f n8n"
+    cmds:
+      - docker compose {{.CLI_ARGS}}
+
+  # ---------------------------------------------------------------- kind cluster
+
+  cluster:up:
+    desc: Whole cluster side in order - create, observability, RBAC and the sample workload, RBAC tests
+    cmds:
+      - task: cluster:create
+      - task: cluster:observability
+      - task: cluster:apply
+      - task: cluster:rbac-test
+      - task: cluster:info
+
+  cluster:create:
+    desc: Create the kind cluster (if missing) and export its API CA to compose/certs/kind-ca.crt
+    cmds:
+      - |
+        kind get clusters | grep -qx {{.CLUSTER}} || \
+          kind create cluster --name {{.CLUSTER}} --image "${KIND_NODE_IMAGE:?set KIND_NODE_IMAGE in .env}" \
+            --config k8s/kind-config.yaml --wait 180s
+      - '{{.KC}} wait --for=condition=Ready nodes --all --timeout=180s'
+      - mkdir -p compose/certs
+      - |
+        {{.KC}} config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > compose/certs/kind-ca.crt
+        test -s compose/certs/kind-ca.crt && echo "API CA written to compose/certs/kind-ca.crt"
+
+  cluster:delete:
+    desc: Delete the kind cluster (wipes everything inside it)
+    cmds:
+      - kind delete cluster --name {{.CLUSTER}}
+
+  cluster:observability:
+    desc: Install Prometheus, Alertmanager, Grafana, Loki and Alloy (safe to re-run)
+    cmds:
+      - task: secrets
+      - '{{.KC}} apply -f k8s/00-namespaces.yaml'
+      - |
+        {{.KC}} -n monitoring create secret generic alertmanager-n8n --from-file=token={{.SECRETS}}/alertmanager_webhook_token --dry-run=client -o yaml | {{.KC}} apply -f -
+        {{.KC}} -n monitoring create secret generic grafana-admin --from-literal=admin-user=admin --from-file=admin-password={{.SECRETS}}/grafana_admin_password --dry-run=client -o yaml | {{.KC}} apply -f -
+      - helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+      - helm repo add grafana https://grafana.github.io/helm-charts --force-update
+      - helm repo update
+      - |
+        helm --kube-context kind-kuberesolve upgrade --install kps prometheus-community/kube-prometheus-stack \
+          -n monitoring -f helm/kube-prometheus-stack.values.yaml --wait --timeout 10m \
+          ${KPS_CHART_VERSION:+--version $KPS_CHART_VERSION}
+      - |
+        helm --kube-context kind-kuberesolve upgrade --install loki grafana/loki \
+          -n monitoring -f helm/loki.values.yaml --wait --timeout 10m \
+          ${LOKI_CHART_VERSION:+--version $LOKI_CHART_VERSION}
+      - '{{.KC}} apply -f k8s/monitoring/loki-nodeport.yaml'
+      - |
+        helm --kube-context kind-kuberesolve upgrade --install alloy grafana/alloy \
+          -n monitoring -f helm/alloy.values.yaml --wait --timeout 10m \
+          ${ALLOY_CHART_VERSION:+--version $ALLOY_CHART_VERSION}
+      - |
+        echo "Installed charts (copy the versions into .env to pin them):"
+        helm --kube-context kind-kuberesolve list -n monitoring
+
+  cluster:apply:
+    desc: Apply namespaces, RBAC, alert rules and the sample workload, then export the ServiceAccount tokens
+    cmds:
+      - |
+        {{.KC}} get crd prometheusrules.monitoring.coreos.com >/dev/null || { echo "Run task cluster:observability first"; exit 1; }
+      - |
+        {{.KC}} apply -f k8s/00-namespaces.yaml
+        {{.KC}} apply -f k8s/rbac/
+        {{.KC}} apply -f k8s/alert-rules/
+        {{.KC}} apply -f k8s/workloads/
+      - task: cluster:tokens
+
+  cluster:tokens:
+    desc: Write the two ServiceAccount tokens to compose/secrets (paste them into the n8n credentials)
+    cmds:
+      - mkdir -p {{.SECRETS}}
+      - chmod 700 {{.SECRETS}}
+      - for: [diagnose, remediate]
+        cmd: |
+          tok=""
+          for i in $(seq 1 30); do
+            tok=$({{.KC}} -n kuberesolve-system get secret n8n-{{.ITEM}}-token -o jsonpath='{.data.token}' 2>/dev/null || true)
+            [ -n "$tok" ] && break
+            sleep 2
+          done
+          [ -n "$tok" ] || { echo "Token for n8n-{{.ITEM}} was not populated in time"; exit 1; }
+          touch {{.SECRETS}}/n8n_{{.ITEM}}_token
+          chmod 600 {{.SECRETS}}/n8n_{{.ITEM}}_token
+          printf '%s' "$tok" | base64 -d > {{.SECRETS}}/n8n_{{.ITEM}}_token
+          echo "Wrote {{.SECRETS}}/n8n_{{.ITEM}}_token"
+
+  cluster:rbac-test:
+    desc: Check what each n8n ServiceAccount can and cannot do (positive and negative)
+    silent: true
+    cmds:
+      - |
+        SA=system:serviceaccount:kuberesolve-system
+        pass=0
+        fail=0
+        check() {
+          want=$1
+          who=$2
+          shift 2
+          got=$({{.KC}} auth can-i "$@" --as="$SA:$who" 2>/dev/null | tail -n1 || true)
+          if [ "$got" = "$want" ]; then
+            pass=$((pass+1))
+          else
+            fail=$((fail+1))
+            echo "FAIL want=$want got=$got  $who: $*"
+          fi
+        }
+        # n8n-diagnose: read-only
+        check yes n8n-diagnose get pods -n workloads
+        check yes n8n-diagnose list pods -n workloads
+        check yes n8n-diagnose watch pods -n workloads
+        check yes n8n-diagnose get pods --subresource=log -n workloads
+        check yes n8n-diagnose list events -n workloads
+        check yes n8n-diagnose get deployments.apps -n workloads
+        check yes n8n-diagnose list replicasets.apps -n workloads
+        check yes n8n-diagnose list persistentvolumeclaims -n workloads
+        check yes n8n-diagnose list jobs.batch -n workloads
+        check yes n8n-diagnose list nodes
+        check no n8n-diagnose get secrets -n workloads
+        check no n8n-diagnose list secrets -n workloads
+        check no n8n-diagnose get configmaps -n workloads
+        check no n8n-diagnose patch deployments.apps -n workloads
+        check no n8n-diagnose patch deployments.apps --subresource=scale -n workloads
+        check no n8n-diagnose create jobs.batch -n workloads
+        check no n8n-diagnose delete pods -n workloads
+        check no n8n-diagnose delete persistentvolumeclaims -n workloads
+        check no n8n-diagnose create pods --subresource=exec -n workloads
+        check no n8n-diagnose patch nodes
+        check no n8n-diagnose get pods -n kube-system
+        check no n8n-diagnose get secrets -n kube-system
+        check no n8n-diagnose get pods -n monitoring
+        check no n8n-diagnose create rolebindings.rbac.authorization.k8s.io -n workloads
+        # n8n-remediate: narrow write
+        check yes n8n-remediate patch deployments.apps -n workloads
+        check yes n8n-remediate patch deployments.apps --subresource=scale -n workloads
+        check yes n8n-remediate create jobs.batch -n workloads
+        check no n8n-remediate get secrets -n workloads
+        check no n8n-remediate list secrets -n workloads
+        check no n8n-remediate get pods -n workloads
+        check no n8n-remediate get pods --subresource=log -n workloads
+        check no n8n-remediate delete deployments.apps -n workloads
+        check no n8n-remediate delete pods -n workloads
+        check no n8n-remediate delete persistentvolumeclaims -n workloads
+        check no n8n-remediate create pods -n workloads
+        check no n8n-remediate create pods --subresource=exec -n workloads
+        check no n8n-remediate update deployments.apps -n workloads
+        check no n8n-remediate patch nodes
+        check no n8n-remediate patch deployments.apps -n kube-system
+        check no n8n-remediate create jobs.batch -n kube-system
+        check no n8n-remediate create rolebindings.rbac.authorization.k8s.io -n workloads
+        echo "$pass passed, $fail failed"
+        [ "$fail" -eq 0 ]
+
+  cluster:api-check:
+    desc: Call the API the way n8n will (kind network, container name, TLS verified against the exported CA)
+    silent: true
+    cmds:
+      - |
+        test -s compose/certs/kind-ca.crt || { echo "Missing compose/certs/kind-ca.crt (run task cluster:create)"; exit 1; }
+        tmp=$(mktemp -d)
+        cp compose/certs/kind-ca.crt "$tmp/ca.crt"
+        printf 'Authorization: Bearer %s\n' "$({{.KC}} -n kuberesolve-system get secret n8n-diagnose-token -o jsonpath='{.data.token}' | base64 -d)" > "$tmp/h"
+        code=$(docker run --rm --user "$(id -u):$(id -g)" --network kind -v "$tmp:/w:ro" curlimages/curl:latest -sS --max-time 15 --cacert /w/ca.crt -H @/w/h -o /dev/null -w '%{http_code}' {{.API_URL}}/api/v1/namespaces/workloads/pods || true)
+        rm -rf "$tmp"
+        echo "n8n-diagnose GET pods in workloads -> HTTP $code (expect 200; 000 means a TLS, DNS or network problem)"
+        [ "$code" = "200" ]
+
+  cluster:info:
+    desc: Print the endpoints and the next manual steps
+    silent: true
+    cmds:
+      - |
+        echo "Over the Docker network 'kind':"
+        echo "  Kubernetes API : {{.API_URL}}"
+        echo "  Prometheus     : http://kuberesolve-control-plane:30090"
+        echo "  Loki           : http://kuberesolve-control-plane:30310"
+        echo "Grafana: {{.KC}} -n monitoring port-forward svc/kps-grafana 3000:80   (password: {{.SECRETS}}/grafana_admin_password)"
+        echo "n8n credentials (Header Auth, header Authorization, value 'Bearer <token>'):"
+        echo "  k8s-diagnose        <- {{.SECRETS}}/n8n_diagnose_token"
+        echo "  k8s-remediate       <- {{.SECRETS}}/n8n_remediate_token"
+        echo "  alertmanager ingest <- {{.SECRETS}}/alertmanager_webhook_token"
+        echo "Next: task stack:up (puts n8n on the kind network and trusts the cluster CA), then task cluster:api-check"

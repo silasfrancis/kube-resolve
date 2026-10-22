@@ -1,0 +1,114 @@
+# Alerts that feed the incident pipeline. Only rules labelled kuberesolve="true" are routed
+# to n8n (see helm/kube-prometheus-stack.values.yaml). The `for` durations are the grace
+# periods that filter transient conditions. All expressions are untested.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kuberesolve-incident-rules
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: kuberesolve
+    release: kps
+spec:
+  groups:
+    - name: kuberesolve.workloads
+      rules:
+        - alert: KRPodCrashLooping
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff", namespace!~"kube-.*|monitoring|kuberesolve-system|local-path-storage"}
+            ) == 1
+          for: 2m
+          labels:
+            severity: warning
+            kuberesolve: "true"
+            alert_type: CrashLoopBackOff
+          annotations:
+            summary: "Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} is in CrashLoopBackOff"
+
+        - alert: KRImagePullBackOff
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_waiting_reason{reason=~"ImagePullBackOff|ErrImagePull", namespace!~"kube-.*|monitoring|kuberesolve-system|local-path-storage"}
+            ) == 1
+          for: 2m
+          labels:
+            severity: warning
+            kuberesolve: "true"
+            alert_type: ImagePullBackOff
+          annotations:
+            summary: "Image pull failing for {{ $labels.namespace }}/{{ $labels.pod }} (container {{ $labels.container }})"
+
+        - alert: KRContainerOOMKilled
+          expr: |
+            (
+              increase(kube_pod_container_status_restarts_total{namespace!~"kube-.*|monitoring|kuberesolve-system|local-path-storage"}[10m]) > 0
+            )
+            and on (namespace, pod, container)
+            (
+              kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+            )
+          for: 0m
+          labels:
+            severity: warning
+            kuberesolve: "true"
+            alert_type: OOMKilled
+          annotations:
+            summary: "Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} was OOMKilled"
+
+        - alert: KRPodPending
+          expr: |
+            max by (namespace, pod) (
+              kube_pod_status_phase{phase="Pending", namespace!~"kube-.*|monitoring|kuberesolve-system|local-path-storage"}
+            ) == 1
+          for: 5m
+          labels:
+            severity: warning
+            kuberesolve: "true"
+            alert_type: PodPending
+          annotations:
+            summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} has been Pending for 5 minutes"
+
+        - alert: KRDeploymentUnavailable
+          expr: |
+            kube_deployment_status_replicas_unavailable{namespace!~"kube-.*|monitoring|kuberesolve-system|local-path-storage"} > 0
+          for: 3m
+          labels:
+            severity: warning
+            kuberesolve: "true"
+            alert_type: DeploymentUnavailable
+          annotations:
+            summary: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has unavailable replicas"
+
+        - alert: KRPVCPending
+          expr: |
+            kube_persistentvolumeclaim_status_phase{phase="Pending", namespace!~"kube-.*|monitoring|kuberesolve-system|local-path-storage"} == 1
+          for: 5m
+          labels:
+            severity: warning
+            kuberesolve: "true"
+            alert_type: PVCPending
+          annotations:
+            summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} has been Pending for 5 minutes"
+
+    - name: kuberesolve.nodes
+      rules:
+        - alert: KRNodeNotReady
+          expr: kube_node_status_condition{condition="Ready", status="true"} == 0
+          for: 2m
+          labels:
+            severity: critical
+            kuberesolve: "true"
+            alert_type: NodeNotReady
+          annotations:
+            summary: "Node {{ $labels.node }} is NotReady"
+
+        - alert: KRNodePressure
+          expr: kube_node_status_condition{condition=~"MemoryPressure|DiskPressure|PIDPressure", status="true"} == 1
+          for: 2m
+          labels:
+            severity: warning
+            kuberesolve: "true"
+            alert_type: NodePressure
+          annotations:
+            summary: "Node {{ $labels.node }} reports {{ $labels.condition }}"

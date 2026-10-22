@@ -8,7 +8,6 @@ compose/
   docker-compose.kind.yaml   VM-only override: attaches n8n to the kind network
   docker-compose.tunnel.yaml VM-only override: adds cloudflared for the Slack callbacks
   cloudflared/config.yaml    tunnel ingress rules (only the Slack webhook paths)
-  .env.example              pinned versions and URLs (copy to .env)
   secrets/                  generated, gitignored
   scripts/
     gen-secrets.sh          creates secrets/* (never overwrites)
@@ -25,15 +24,12 @@ Roll back the latest migration by hand:
 ## First run (local or VM)
 
 ```bash
-cd compose
-cp .env.example .env
-./scripts/gen-secrets.sh
-docker compose up -d
-docker compose ps            # both services should become healthy
-./scripts/smoke-test.sh
+cp .env.example .env         # repo root: the one settings file for everything
+task stack:up                # secrets, pull, start, wait for health, smoke test
+task dc -- ps                # any docker compose command, with the right files and .env
 ```
 
-For a local run, uncomment `N8N_EDITOR_BASE_URL=http://localhost:5678` in `.env`, then open
+For a local run, uncomment `N8N_EDITOR_BASE_URL=http://localhost:5678` in the root `.env`, then open
 http://localhost:5678 and create the owner account. On the VM the editor lives at
 `https://n8n-admin.lefrancis.org` (see the tunnel section below).
 
@@ -49,7 +45,7 @@ http://localhost:5678 and create the owner account. On the VM the editor lives a
   cloudflared on the Compose network later, not through a host port.
 - **Execute Command node is excluded** and env access from Code nodes is blocked.
 - **Init scripts run once**, on an empty data volume. After editing one:
-  `docker compose down -v && docker compose up -d` (this wipes all data).
+  `task dc -- down -v && task stack:up` (this wipes all data).
 - **Back up `secrets/n8n_encryption_key` somewhere off the VM.** Losing it makes
   stored n8n credentials unreadable.
 - **Secret files are mode 644** inside a 700 directory, because the containers run as
@@ -57,10 +53,10 @@ http://localhost:5678 and create the owner account. On the VM the editor lives a
 
 ## On the VM, once kind exists
 
-Uncomment `COMPOSE_FILE=docker-compose.yaml:docker-compose.kind.yaml` in `.env`, make
-sure the `kind` Docker network exists, then `docker compose up -d`. The kind API CA
-mount (`certs/kind-ca.crt` and `NODE_EXTRA_CA_CERTS`) is stubbed in the compose file
-and gets enabled when we do the cluster.
+Nothing to edit. `task cluster:create` creates the `kind` Docker network and writes the API CA to
+`compose/certs/kind-ca.crt`; after that `task stack:up` automatically adds `docker-compose.kind.yaml`
+(kind network, CA mount and `NODE_EXTRA_CA_CERTS`) and recreates n8n. The same goes for
+`docker-compose.tunnel.yaml`, which is added once `secrets/cloudflared-credentials.json` exists.
 
 ## Cloudflare Tunnel (Slack callbacks and the editor)
 
@@ -82,20 +78,22 @@ Prerequisites: lefrancis.org is active on Cloudflare, and there are no existing 
 conflict and your VM IP stays exposed).
 
 **On the VM**
-1. `bash scripts/bootstrap-vm.sh` (preflight, Docker + Compose, host tools).
-2. `cp compose/.env.example compose/.env` and review it. Use the same `SUBDOMAIN`,
-   `EDITOR_SUBDOMAIN` and `DOMAIN_NAME` on your PC.
+1. `cp .env.example .env` and review it. Use the same `SUBDOMAIN`, `EDITOR_SUBDOMAIN` and
+   `DOMAIN_NAME` on your PC.
+2. `bash scripts/preflight.sh`, then `bash scripts/install-tools.sh` (Docker + Compose, kind,
+   kubectl, helm, task). Log out and back in so the docker group applies.
 
 **On your PC** (the Cloudflare login needs a browser)
-3. Install the `cloudflared` CLI, then from the repo run
-   `bash scripts/cloudflared-tunnel.sh --copy-to user@vm:~/kuberesolve`. It logs in, creates the
-   tunnel and both DNS records, writes the UUID into `cloudflared/config.yaml`, and sends that
-   file and the credentials JSON to the VM. Without `--copy-to` it prints the `scp` commands.
-   Commit the updated `config.yaml`.
+3. `cp .env.example .env`, `bash scripts/install-tools.sh --pc` (installs the `cloudflared` CLI), then run
+   `bash scripts/cloudflared-tunnel.sh`. It logs in, creates the tunnel and both DNS records, and
+   writes the UUID into `cloudflared/config.yaml` and the credentials into
+   `secrets/cloudflared-credentials.json`. Commit the updated `config.yaml`.
+   Then set `VM_HOST` in `.env` and run `bash scripts/push-to-vm.sh`, which sends the code, the
+   config and the credentials to the VM.
 4. **Create the Cloudflare Access application before starting the stack** (below).
 
 **Back on the VM**
-5. `bash scripts/04-start-stack.sh`: generates secrets, starts the stack, runs the smoke test.
+5. `task stack:up`: generates secrets, starts the stack, runs the smoke test.
 6. Test from anywhere:
    - `curl -i https://n8n.lefrancis.org/` returns 404 from cloudflared (editor not exposed there).
    - `curl -i -X POST https://n8n.lefrancis.org/webhook/slack-approval` reaches n8n and

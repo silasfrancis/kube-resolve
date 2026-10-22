@@ -27,5 +27,9 @@ gen migrator_password           24
 gen n8n_app_password            24
 gen n8n_encryption_key          32
 
+# Cluster side: used by `task cluster:observability` (Alertmanager -> n8n token, Grafana admin password)
+gen alertmanager_webhook_token  32
+gen grafana_admin_password      24
+
 echo
 echo "Done. Back up secrets/n8n_encryption_key separately (losing it makes stored n8n credentials unreadable)."

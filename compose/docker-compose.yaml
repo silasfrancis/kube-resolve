@@ -77,7 +77,7 @@ services:
       DB_POSTGRESDB_USER: n8n
       DB_POSTGRESDB_PASSWORD_FILE: /run/secrets/n8n_db_password
       N8N_ENCRYPTION_KEY_FILE: /run/secrets/n8n_encryption_key
-      # URLs: public hostname is SUBDOMAIN.DOMAIN_NAME (set in .env)
+      # URLs: public hostname is SUBDOMAIN.DOMAIN_NAME (set in the root .env)
       N8N_HOST: ${SUBDOMAIN:?set SUBDOMAIN in .env}.${DOMAIN_NAME:?set DOMAIN_NAME in .env}
       N8N_PORT: "5678"
       N8N_PROTOCOL: https
@@ -98,14 +98,11 @@ services:
       EXECUTIONS_DATA_PRUNE: "true"
       EXECUTIONS_DATA_MAX_AGE: "336"          # hours (14 days)
       EXECUTIONS_DATA_PRUNE_MAX_COUNT: "10000"
-      # CA for the kind API server: uncomment once the CA file exists
-      NODE_EXTRA_CA_CERTS: /certs/kind-ca.crt
     secrets:
       - n8n_db_password
       - n8n_encryption_key
     volumes:
       - n8n_data:/home/node/.n8n
-      # - ./certs/kind-ca.crt:/certs/kind-ca.crt:ro
     networks:
       backend: {}
       edge: {}

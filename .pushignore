@@ -1,0 +1,23 @@
+# Files and folders scripts/push-to-vm.sh does NOT send to the VM.
+# One pattern per line, # for comments. rsync syntax, close to .gitignore:
+#   trailing /   matches directories only          leading /   anchors to the repo root
+#   *  and  **   are wildcards                      (no ! negation)
+# This is separate from .gitignore. The script already skips .git/, .env, compose/secrets/
+# and compose/certs/ by itself (see the script for how .env and the tunnel credentials are sent).
+
+# editor and tool caches
+.vscode/
+.idea/
+.task/
+
+# dependencies and build output (apps, k6 scripts, tooling)
+node_modules/
+__pycache__/
+.venv/
+dist/
+build/
+/apps/*/bin/
+*.log
+
+# add your own below, for example a local scratch folder:
+# /scratch/

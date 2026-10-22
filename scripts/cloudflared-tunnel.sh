@@ -1,32 +1,29 @@
 #!/usr/bin/env bash
 # Run on YOUR Linux PC (it needs a browser for the Cloudflare login). Not part of the VM sequence.
 #
-#   bash scripts/cloudflared-tunnel.sh                                  # create tunnel + DNS, keep files locally
-#   bash scripts/cloudflared-tunnel.sh --copy-to user@vm:~/kuberesolve  # ...and send them to the VM over scp
-#   options: --tunnel-name NAME   (default: kuberesolve)
+#   bash scripts/cloudflared-tunnel.sh
+#   option: --tunnel-name NAME   (default: kuberesolve)
 #
-# Hostnames come from compose/.env (or .env.example). Override any of them for one run:
+# Hostnames come from .env in the repo root. Override any of them for one run:
 #   DOMAIN_NAME=lefrancis.org SUBDOMAIN=n8n EDITOR_SUBDOMAIN=n8n-admin bash scripts/cloudflared-tunnel.sh
 #
 # What it does:
 #   1. cloudflared tunnel login          opens/prints a Cloudflare URL: pick your domain
 #   2. creates the tunnel (or reuses it)
-#   3. creates proxied CNAMEs for the webhook host and the editor host (from compose/.env)
+#   3. creates proxied CNAMEs for the webhook host and the editor host (from .env)
 #   4. writes the tunnel UUID into compose/cloudflared/config.yaml
 #   5. copies the credentials JSON to compose/secrets/cloudflared-credentials.json
-#   6. optionally copies config.yaml + credentials to the VM
+# Getting config.yaml and the credentials onto the VM is scripts/push-to-vm.sh's job.
 #
 # Needs the cloudflared CLI on this machine: https://pkg.cloudflare.com
-# (on Debian/Ubuntu, scripts/02-install-tools.sh installs it).
+# (on Debian/Ubuntu: bash scripts/install-tools.sh --pc).
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-COPY_TO=""
 TUNNEL_NAME="${TUNNEL_NAME:-kuberesolve}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --copy-to)     COPY_TO="${2:?--copy-to needs user@host:/path/to/kuberesolve}"; shift 2 ;;
     --tunnel-name) TUNNEL_NAME="${2:?--tunnel-name needs a value}"; shift 2 ;;
-    -h|--help)     sed -n '2,26p' "$0"; exit 0 ;;
+    -h|--help)     sed -n '2,17p' "$0"; exit 0 ;;
     *)             die "unknown option: $1" ;;
   esac
 done
@@ -102,33 +99,11 @@ chmod 700 "$COMPOSE_DIR/secrets"
 cp "$CF_DIR/$TUNNEL_ID.json" "$CREDS_DEST"
 chmod 644 "$CREDS_DEST"
 
-if [[ -n $COPY_TO ]]; then
-  [[ $COPY_TO == *:* ]] || die "--copy-to must look like user@host:/path/to/kuberesolve"
-  REMOTE_HOST="${COPY_TO%%:*}"
-  REMOTE_DIR="${COPY_TO#*:}"
-  log "Copying config and credentials to $REMOTE_HOST:$REMOTE_DIR"
-  ssh "$REMOTE_HOST" "mkdir -p '$REMOTE_DIR/compose/secrets' '$REMOTE_DIR/compose/cloudflared' && chmod 700 '$REMOTE_DIR/compose/secrets'"
-  scp "$CREDS_DEST" "$REMOTE_HOST:$REMOTE_DIR/compose/secrets/cloudflared-credentials.json"
-  scp "$CONFIG"     "$REMOTE_HOST:$REMOTE_DIR/compose/cloudflared/config.yaml"
-  ssh "$REMOTE_HOST" "chmod 644 '$REMOTE_DIR/compose/secrets/cloudflared-credentials.json'"
-fi
-
 if [[ -f $CF_DIR/cert.pem ]] && confirm "Delete $CF_DIR/cert.pem? (account-level credential, only needed to create tunnels/DNS; safe to delete)"; then
   rm -f "$CF_DIR/cert.pem"
 fi
 
 echo
-log "Done."
-if [[ -z $COPY_TO ]]; then
-  cat <<NEXT
-
-Put these two files on the VM, in the same places inside the repo:
-  compose/cloudflared/config.yaml                  (now contains the tunnel UUID)
-  compose/secrets/cloudflared-credentials.json     (chmod 644)
-For example:
-  scp compose/cloudflared/config.yaml user@vm:~/kuberesolve/compose/cloudflared/config.yaml
-  scp compose/secrets/cloudflared-credentials.json user@vm:~/kuberesolve/compose/secrets/
-NEXT
-fi
+log "Done. Next: bash scripts/push-to-vm.sh (sends config.yaml and the credentials to the VM)."
 warn "Create the Cloudflare Access application for ${EDITOR_FQDN} BEFORE starting the stack (compose/README.md)."
 warn "Do not commit compose/secrets/ (it is gitignored); commit the updated cloudflared/config.yaml."

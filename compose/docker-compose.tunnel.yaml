@@ -2,8 +2,7 @@
 # inbound port open on the VM. Kept as its own file so the base stack (and
 # local testing) never needs Cloudflare credentials.
 #
-# On the VM, in .env:
-#   COMPOSE_FILE=docker-compose.yaml:docker-compose.kind.yaml:docker-compose.tunnel.yaml
+# The Taskfile adds this file automatically once secrets/cloudflared-credentials.json exists.
 #
 # Routing (which hostname and paths are exposed) lives in cloudflared/config.yaml.
 

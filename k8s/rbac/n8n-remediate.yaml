@@ -1,0 +1,50 @@
+# Narrow write identity, used only by the remediate-* workflows.
+# patch on deployments (restart, rollback) and on their scale subresource, create on jobs
+# (diagnostic Job). No read access, no delete, nothing outside the namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: n8n-remediate
+  namespace: kuberesolve-system
+  labels:
+    app.kubernetes.io/part-of: kuberesolve
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: n8n-remediate-token
+  namespace: kuberesolve-system
+  annotations:
+    kubernetes.io/service-account.name: n8n-remediate
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: n8n-remediate
+  namespace: workloads
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["patch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: n8n-remediate
+  namespace: workloads
+subjects:
+  - kind: ServiceAccount
+    name: n8n-remediate
+    namespace: kuberesolve-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: n8n-remediate

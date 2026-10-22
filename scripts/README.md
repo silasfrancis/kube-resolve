@@ -1,25 +1,19 @@
 # scripts/
 
-## On the VM
+Everything that *starts or applies* something is a task in the root `Taskfile.yaml` (`task` lists them).
+These scripts are only for installing tools and for the two things that must run on your PC.
 
-**Fastest path on a fresh VM:** `bash scripts/bootstrap-vm.sh` runs 00 to 02 for you (add `--with-firewall`
-to include 03). Keep the whole folder together: every script needs `lib.sh` next to it.
-Use `bash <script>` if unzipping dropped the executable bits.
+All settings live in one file, `.env` in the repo root (`cp .env.example .env`). The scripts read it
+through `lib.sh`, Docker Compose and the Taskfile read the same file.
 
-| Script | Purpose |
-|---|---|
-| `bootstrap-vm.sh` | Runs 00, 01, 02 (and optionally 03) in one go |
-| `00-preflight.sh` | Read-only: arch, resources, firewall state, outbound reachability (incl. Cloudflare 7844) |
-| `01-install-docker.sh` | Docker Engine + Compose plugin, log rotation, docker group |
-| `02-install-tools.sh` | jq, git, curl, openssl, netcat, `cloudflared` CLI (the CLI is only needed on the PC, harmless here) |
-| `03-start-stack.sh` | Generate secrets, `docker compose up -d`, smoke test (needs the tunnel files from your PC) |
+| Script | Where | Purpose |
+|---|---|---|
+| `preflight.sh` | VM | Read-only: arch, resources, firewall state, outbound reachability (incl. Cloudflare 7844) |
+| `install-tools.sh` | VM | Base packages, Docker Engine + Compose, kind, kubectl, helm, task (versions from `.env`) |
+| `install-tools.sh --pc` | PC | Base packages and the `cloudflared` CLI only |
+| `cloudflared-tunnel.sh` | PC | Cloudflare login, create tunnel + DNS records, write the UUID into `config.yaml`, save the credentials locally |
+| `push-to-vm.sh` | PC | rsync the working tree to the VM over SSH (no commit or clone needed); skips what `.pushignore` lists; sends `.env` only the first time or with `--env`, and the tunnel credentials when they exist |
+| `local/ssh-tunnel.sh` | PC | Break-glass: `localhost:5678` to n8n on the VM (`start`, `bg`, `status`, `stop`) |
+| `lib.sh` | | Shared helpers, sourced by the others, never run directly |
 
-## On your PC
-
-| Script | Purpose |
-|---|---|
-| `cloudflared-tunnel.sh` | Cloudflare login, create tunnel + DNS records, write the UUID into `config.yaml`, save the credentials, optionally `--copy-to user@vm:~/kuberesolve` |
-| `local/ssh-tunnel.sh` | Break-glass: `localhost:5678` to n8n on the VM (`start`, `bg`, `status`, `stop`) |
-
-`lib.sh` holds shared helpers (sourced by the others, never run directly).
-kind, kubectl and helm come in the kind phase.
+Use `bash <script>` if copying dropped the executable bits.

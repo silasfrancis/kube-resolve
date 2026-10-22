@@ -3,7 +3,7 @@
 # Run on YOUR machine (not the VM). Forwards localhost:5678 to n8n on the VM over SSH, for when
 # the tunnel or Access is down. The editor may misbehave because N8N_EDITOR_BASE_URL points at
 # the admin hostname; for an emergency session set N8N_EDITOR_BASE_URL=http://localhost:5678 in
-# compose/.env on the VM and run `docker compose up -d n8n`.
+# the .env on the VM and run `task stack:up`.
 #
 #   ./ssh-tunnel.sh start  user@vm     foreground, Ctrl-C to stop
 #   ./ssh-tunnel.sh bg     user@vm     background (uses an SSH control socket)
