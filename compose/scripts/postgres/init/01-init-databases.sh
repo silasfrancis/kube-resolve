@@ -3,7 +3,7 @@
 # (docker-entrypoint-initdb.d). To re-run it: `docker compose down -v`.
 #
 # Creates:
-#   databases : n8n (n8n's own persistence), incidents (KubeResolve incident store)
+#   databases : n8n (n8n's own persistence), incidents (kube-resolve incident store)
 #   roles     : n8n       owns the n8n database
 #               migrator  owns the incidents database, runs schema migrations only
 #               n8n_app   used by workflows at runtime: SELECT/INSERT/UPDATE on

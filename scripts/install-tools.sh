@@ -137,8 +137,8 @@ install_kube_tools() {
   # A multi-node kind cluster runs out of inotify watchers on default Ubuntu limits
   # (symptom: pods failing with "too many open files").
   if (( $(cat /proc/sys/fs/inotify/max_user_watches) < 524288 )) || (( $(cat /proc/sys/fs/inotify/max_user_instances) < 512 )); then
-    log "Raising inotify limits (/etc/sysctl.d/99-kuberesolve-inotify.conf)"
-    as_root tee /etc/sysctl.d/99-kuberesolve-inotify.conf >/dev/null <<'EOF'
+    log "Raising inotify limits (/etc/sysctl.d/99-kube-resolve-inotify.conf)"
+    as_root tee /etc/sysctl.d/99-kube-resolve-inotify.conf >/dev/null <<'EOF'
 fs.inotify.max_user_watches = 524288
 fs.inotify.max_user_instances = 512
 EOF

@@ -5,9 +5,9 @@ version: "3"
 dotenv: [".env"]
 
 vars:
-  CLUSTER: kuberesolve              # also named in k8s/kind-config.yaml (cluster name and certSAN)
-  KC: kubectl --context kind-kuberesolve
-  API_URL: https://kuberesolve-control-plane:6443
+  CLUSTER: kube-resolve              # also named in k8s/kind-config.yaml (cluster name and certSAN)
+  KC: kubectl --context kind-kube-resolve
+  API_URL: https://kube-resolve-control-plane:6443
   SECRETS: compose/secrets
   # Which compose files run is decided here, so there is no COMPOSE_FILE to edit by hand:
   #   always the base stack; + tunnel once its credentials exist; + kind once the cluster exists.
@@ -99,7 +99,7 @@ tasks:
       - kind delete cluster --name {{.CLUSTER}}
 
   cluster:observability:
-    desc: Install Prometheus, Alertmanager, Grafana, Loki and Alloy (safe to re-run)
+    desc: Install Prometheus, Alertmanager, Grafana, Loki and Alloy plus the alert rules (safe to re-run)
     cmds:
       - task: secrets
       - '{{.KC}} apply -f k8s/00-namespaces.yaml'
@@ -110,31 +110,29 @@ tasks:
       - helm repo add grafana https://grafana.github.io/helm-charts --force-update
       - helm repo update
       - |
-        helm --kube-context kind-kuberesolve upgrade --install kps prometheus-community/kube-prometheus-stack \
+        helm --kube-context kind-kube-resolve upgrade --install kps prometheus-community/kube-prometheus-stack \
           -n monitoring -f helm/kube-prometheus-stack.values.yaml --wait --timeout 10m \
           ${KPS_CHART_VERSION:+--version $KPS_CHART_VERSION}
+      - '{{.KC}} apply -f k8s/monitoring/alert-rules.yaml'
       - |
-        helm --kube-context kind-kuberesolve upgrade --install loki grafana/loki \
+        helm --kube-context kind-kube-resolve upgrade --install loki grafana/loki \
           -n monitoring -f helm/loki.values.yaml --wait --timeout 10m \
           ${LOKI_CHART_VERSION:+--version $LOKI_CHART_VERSION}
       - '{{.KC}} apply -f k8s/monitoring/loki-nodeport.yaml'
       - |
-        helm --kube-context kind-kuberesolve upgrade --install alloy grafana/alloy \
+        helm --kube-context kind-kube-resolve upgrade --install alloy grafana/alloy \
           -n monitoring -f helm/alloy.values.yaml --wait --timeout 10m \
           ${ALLOY_CHART_VERSION:+--version $ALLOY_CHART_VERSION}
       - |
         echo "Installed charts (copy the versions into .env to pin them):"
-        helm --kube-context kind-kuberesolve list -n monitoring
+        helm --kube-context kind-kube-resolve list -n monitoring
 
   cluster:apply:
-    desc: Apply namespaces, RBAC, alert rules and the sample workload, then export the ServiceAccount tokens
+    desc: Apply namespaces, RBAC and the sample workload, then export the ServiceAccount tokens
     cmds:
-      - |
-        {{.KC}} get crd prometheusrules.monitoring.coreos.com >/dev/null || { echo "Run task cluster:observability first"; exit 1; }
       - |
         {{.KC}} apply -f k8s/00-namespaces.yaml
         {{.KC}} apply -f k8s/rbac/
-        {{.KC}} apply -f k8s/alert-rules/
         {{.KC}} apply -f k8s/workloads/
       - task: cluster:tokens
 
@@ -147,7 +145,7 @@ tasks:
         cmd: |
           tok=""
           for i in $(seq 1 30); do
-            tok=$({{.KC}} -n kuberesolve-system get secret n8n-{{.ITEM}}-token -o jsonpath='{.data.token}' 2>/dev/null || true)
+            tok=$({{.KC}} -n kube-resolve-system get secret n8n-{{.ITEM}}-token -o jsonpath='{.data.token}' 2>/dev/null || true)
             [ -n "$tok" ] && break
             sleep 2
           done
@@ -162,7 +160,7 @@ tasks:
     silent: true
     cmds:
       - |
-        SA=system:serviceaccount:kuberesolve-system
+        SA=system:serviceaccount:kube-resolve-system
         pass=0
         fail=0
         check() {
@@ -231,7 +229,7 @@ tasks:
         test -s compose/certs/kind-ca.crt || { echo "Missing compose/certs/kind-ca.crt (run task cluster:create)"; exit 1; }
         tmp=$(mktemp -d)
         cp compose/certs/kind-ca.crt "$tmp/ca.crt"
-        printf 'Authorization: Bearer %s\n' "$({{.KC}} -n kuberesolve-system get secret n8n-diagnose-token -o jsonpath='{.data.token}' | base64 -d)" > "$tmp/h"
+        printf 'Authorization: Bearer %s\n' "$({{.KC}} -n kube-resolve-system get secret n8n-diagnose-token -o jsonpath='{.data.token}' | base64 -d)" > "$tmp/h"
         code=$(docker run --rm --user "$(id -u):$(id -g)" --network kind -v "$tmp:/w:ro" curlimages/curl:latest -sS --max-time 15 --cacert /w/ca.crt -H @/w/h -o /dev/null -w '%{http_code}' {{.API_URL}}/api/v1/namespaces/workloads/pods || true)
         rm -rf "$tmp"
         echo "n8n-diagnose GET pods in workloads -> HTTP $code (expect 200; 000 means a TLS, DNS or network problem)"
@@ -244,8 +242,8 @@ tasks:
       - |
         echo "Over the Docker network 'kind':"
         echo "  Kubernetes API : {{.API_URL}}"
-        echo "  Prometheus     : http://kuberesolve-control-plane:30090"
-        echo "  Loki           : http://kuberesolve-control-plane:30310"
+        echo "  Prometheus     : http://kube-resolve-control-plane:30090"
+        echo "  Loki           : http://kube-resolve-control-plane:30310"
         echo "Grafana: {{.KC}} -n monitoring port-forward svc/kps-grafana 3000:80   (password: {{.SECRETS}}/grafana_admin_password)"
         echo "n8n credentials (Header Auth, header Authorization, value 'Bearer <token>'):"
         echo "  k8s-diagnose        <- {{.SECRETS}}/n8n_diagnose_token"

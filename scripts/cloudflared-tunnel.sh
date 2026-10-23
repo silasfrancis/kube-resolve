@@ -2,7 +2,7 @@
 # Run on YOUR Linux PC (it needs a browser for the Cloudflare login). Not part of the VM sequence.
 #
 #   bash scripts/cloudflared-tunnel.sh
-#   option: --tunnel-name NAME   (default: kuberesolve)
+#   option: --tunnel-name NAME   (default: kube-resolve)
 #
 # Hostnames come from .env in the repo root. Override any of them for one run:
 #   DOMAIN_NAME=lefrancis.org SUBDOMAIN=n8n EDITOR_SUBDOMAIN=n8n-admin bash scripts/cloudflared-tunnel.sh
@@ -19,7 +19,7 @@
 # (on Debian/Ubuntu: bash scripts/install-tools.sh --pc).
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-TUNNEL_NAME="${TUNNEL_NAME:-kuberesolve}"
+TUNNEL_NAME="${TUNNEL_NAME:-kube-resolve}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --tunnel-name) TUNNEL_NAME="${2:?--tunnel-name needs a value}"; shift 2 ;;

@@ -15,7 +15,7 @@
 #
 # If you change a hostname here, change SUBDOMAIN / EDITOR_SUBDOMAIN / DOMAIN_NAME in .env too.
 
-tunnel: 8ae10189-c1f3-4879-9d82-aacf2810f645
+tunnel: REPLACE_WITH_TUNNEL_UUID
 credentials-file: /run/secrets/cloudflared_credentials
 
 ingress:

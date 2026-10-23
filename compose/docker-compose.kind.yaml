@@ -1,5 +1,5 @@
 # Links n8n to the kind cluster: puts it on kind's Docker network (so it can reach the Kubernetes API,
-# Prometheus and Loki by node-container name, e.g. kuberesolve-control-plane) and makes it trust the
+# Prometheus and Loki by node-container name, e.g. kube-resolve-control-plane) and makes it trust the
 # cluster's API CA. The Taskfile adds this file automatically once the cluster exists, that is,
 # once the "kind" Docker network and compose/certs/kind-ca.crt (written by `task cluster:create`) both exist.
 # NODE_EXTRA_CA_CERTS is read when n8n starts, so `task stack:up` recreates n8n when this file joins.

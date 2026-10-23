@@ -1,4 +1,4 @@
-name: kuberesolve
+name: kube-resolve
 
 # Platform stack: n8n + PostgreSQL (n8n DB and incident store).
 #

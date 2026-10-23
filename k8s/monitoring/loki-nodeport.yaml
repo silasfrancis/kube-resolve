@@ -1,5 +1,5 @@
 # Exposes Loki on every node so n8n (outside the cluster) can query it at
-# http://kuberesolve-control-plane:30310 over the "kind" Docker network.
+# http://kube-resolve-control-plane:30310 over the "kind" Docker network.
 # Selects the pods of the "loki" Helm release; the Loki chart's own Service stays ClusterIP.
 apiVersion: v1
 kind: Service
@@ -7,7 +7,7 @@ metadata:
   name: loki-nodeport
   namespace: monitoring
   labels:
-    app.kubernetes.io/part-of: kuberesolve
+    app.kubernetes.io/part-of: kube-resolve
 spec:
   type: NodePort
   selector:

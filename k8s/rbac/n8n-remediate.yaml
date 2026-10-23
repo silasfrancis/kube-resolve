@@ -5,16 +5,16 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: n8n-remediate
-  namespace: kuberesolve-system
+  namespace: kube-resolve-system
   labels:
-    app.kubernetes.io/part-of: kuberesolve
+    app.kubernetes.io/part-of: kube-resolve
 automountServiceAccountToken: false
 ---
 apiVersion: v1
 kind: Secret
 metadata:
   name: n8n-remediate-token
-  namespace: kuberesolve-system
+  namespace: kube-resolve-system
   annotations:
     kubernetes.io/service-account.name: n8n-remediate
 type: kubernetes.io/service-account-token
@@ -43,7 +43,7 @@ metadata:
 subjects:
   - kind: ServiceAccount
     name: n8n-remediate
-    namespace: kuberesolve-system
+    namespace: kube-resolve-system
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role

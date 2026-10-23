@@ -1,6 +1,6 @@
 # compose/
 
-Platform stack for KubeResolve: **n8n** and **PostgreSQL** (n8n's own database plus the incident store).
+Platform stack for kube-resolve: **n8n** and **PostgreSQL** (n8n's own database plus the incident store).
 
 ```
 compose/

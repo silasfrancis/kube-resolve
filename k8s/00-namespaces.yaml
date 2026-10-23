@@ -1,20 +1,20 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: kuberesolve-system
+  name: kube-resolve-system
   labels:
-    app.kubernetes.io/part-of: kuberesolve
+    app.kubernetes.io/part-of: kube-resolve
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: monitoring
   labels:
-    app.kubernetes.io/part-of: kuberesolve
+    app.kubernetes.io/part-of: kube-resolve
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: workloads
   labels:
-    app.kubernetes.io/part-of: kuberesolve
+    app.kubernetes.io/part-of: kube-resolve

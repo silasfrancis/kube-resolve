@@ -1,6 +1,6 @@
 -- migrate:up
 
--- Incident store for KubeResolve. Owned by the `migrator` role; the `n8n_app` role gets
+-- Incident store for kube-resolve. Owned by the `migrator` role; the `n8n_app` role gets
 -- SELECT/INSERT/UPDATE on everything created here through default privileges
 -- (see compose/scripts/postgres/init/01-init-databases.sh). No DELETE is granted.
 

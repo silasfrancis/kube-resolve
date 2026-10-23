@@ -1,0 +1,4 @@
+manifests/
+*_test.go
+README.md
+Taskfile.yaml

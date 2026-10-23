@@ -18,7 +18,7 @@ ACTION="${1:-start}"
 VM_HOST="${2:-${VM_HOST:-}}"
 LOCAL_PORT="${LOCAL_PORT:-5678}"
 REMOTE_PORT="${REMOTE_PORT:-5678}"
-SOCK="${TMPDIR:-/tmp}/kuberesolve-n8n-tunnel.sock"
+SOCK="${TMPDIR:-/tmp}/kube-resolve-n8n-tunnel.sock"
 
 [[ -n $VM_HOST ]] || { echo "usage: $0 {start|bg|status|stop} user@vm   (or set VM_HOST)" >&2; exit 1; }
 

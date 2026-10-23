@@ -22,7 +22,7 @@ defaultRules:
 prometheus:
   service:
     type: NodePort
-    nodePort: 30090          # n8n queries http://kuberesolve-control-plane:30090
+    nodePort: 30090          # n8n queries http://kube-resolve-control-plane:30090
   prometheusSpec:
     retention: 3d
     retentionSize: 4GB
@@ -63,11 +63,11 @@ alertmanager:
         - receiver: "null"
           matchers:
             - 'alertname =~ "Watchdog|InfoInhibitor"'
-        # Only KubeResolve alerts go to n8n; stock kube-prometheus alerts stay visible in Alertmanager only.
+        # Only kube-resolve alerts go to n8n; stock kube-prometheus alerts stay visible in Alertmanager only.
         # Phase 7 adds a second receiver here so critical alerts reach Slack even when n8n is down.
         - receiver: n8n-ingest
           matchers:
-            - 'kuberesolve = "true"'
+            - 'kube_resolve = "true"'
     # A pod-level problem already explains "deployment has unavailable replicas" in the same namespace,
     # so the deployment alert is suppressed to avoid a second incident for the same fault.
     inhibit_rules:
