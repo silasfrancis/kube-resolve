@@ -1,6 +1,6 @@
 # Alerts that feed the incident pipeline. Only rules labelled kube_resolve="true" are routed
 # to n8n (see helm/kube-prometheus-stack.values.yaml). The `for` durations are the grace
-# periods that filter transient conditions. All expressions are untested.
+# periods that filter transient conditions.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
