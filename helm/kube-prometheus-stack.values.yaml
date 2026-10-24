@@ -1,5 +1,4 @@
 # kube-prometheus-stack, installed as release "kps" in namespace "monitoring".
-# Check keys against `helm show values prometheus-community/kube-prometheus-stack` when pinning a version.
 fullnameOverride: kps
 
 # kind does not expose these control-plane endpoints to Prometheus; scraping them only creates noise.
@@ -37,12 +36,17 @@ prometheus:
       limits:
         memory: 1536Mi
 
+# Replaces the whole `alertmanager:` block in helm/kube-prometheus-stack.values.yaml.
+# Changes from the current block: one extra Secret mounted, a heartbeat route for Watchdog, a critical
+# fallback route that also goes straight to Slack (continue: true keeps it going to n8n too), and two Slack
+# receivers. Everything else is as it was.
 alertmanager:
   alertmanagerSpec:
     replicas: 1
-    # Mounted at /etc/alertmanager/secrets/alertmanager-n8n/token (created by scripts/07).
+    # Mounted under /etc/alertmanager/secrets/<name>/<key>.
     secrets:
-      - alertmanager-n8n
+      - alertmanager-n8n        # key: token         (bearer token for the n8n webhook)
+      - alertmanager-slack      # keys: heartbeat-url, critical-url   (Slack incoming webhook URLs)
     resources:
       requests:
         cpu: 20m
@@ -59,12 +63,25 @@ alertmanager:
       group_interval: 1m
       repeat_interval: 4h
       routes:
-        # Watchdog fires constantly by design. Phase 7 sends it to a Slack heartbeat receiver instead.
+        # Watchdog always fires. One Slack post an hour is the heartbeat: if the posts stop,
+        # Prometheus, Alertmanager or the VM is down.
+        - receiver: slack-heartbeat
+          matchers:
+            - 'alertname = "Watchdog"'
+          group_by: ["alertname"]
+          group_wait: 0s
+          repeat_interval: 1h
         - receiver: "null"
           matchers:
-            - 'alertname =~ "Watchdog|InfoInhibitor"'
+            - 'alertname = "InfoInhibitor"'
+        # Fallback: critical kube-resolve alerts also go straight to Slack, so they are seen even when n8n
+        # is down. continue: true means matching does not stop here; the next route still sends it to n8n.
+        - receiver: slack-critical
+          matchers:
+            - 'kube_resolve = "true"'
+            - 'severity = "critical"'
+          continue: true
         # Only kube-resolve alerts go to n8n; stock kube-prometheus alerts stay visible in Alertmanager only.
-        # Phase 7 adds a second receiver here so critical alerts reach Slack even when n8n is down.
         - receiver: n8n-ingest
           matchers:
             - 'kube_resolve = "true"'
@@ -87,6 +104,18 @@ alertmanager:
               authorization:
                 type: Bearer
                 credentials_file: /etc/alertmanager/secrets/alertmanager-n8n/token
+      - name: slack-heartbeat
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-slack/heartbeat-url
+            send_resolved: false
+            title: "KubeResolve alerting pipeline is alive"
+            text: "Watchdog is firing as expected. If these stop arriving, check Prometheus, Alertmanager and the VM."
+      - name: slack-critical
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-slack/critical-url
+            send_resolved: true
+            title: '{{ .Status | toUpper }}: {{ .CommonLabels.alertname }}'
+            text: '{{ range .Alerts }}{{ .Annotations.summary }}{{ "\n" }}{{ end }}'
 
 grafana:
   service:

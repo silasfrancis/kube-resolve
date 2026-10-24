@@ -1,0 +1,29 @@
+# Slack app manifest. In Slack: api.slack.com/apps -> Create New App -> From a manifest -> paste this.
+# Callback URLs match the cloudflared rules (only these two paths are exposed on n8n.lefrancis.org).
+# The two callbacks are built in Phase 5; until then Slack just has URLs that return 404.
+display_information:
+  name: KubeResolve
+  description: Kubernetes incident alerts, approvals and investigations
+  background_color: "#1f3a5f"
+features:
+  bot_user:
+    display_name: KubeResolve
+    always_online: true
+  slash_commands:
+    - command: /investigate
+      url: https://n8n.lefrancis.org/webhook/slack-investigate
+      description: Start a manual investigation
+      usage_hint: "<namespace>/<workload>"
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - commands
+settings:
+  interactivity:
+    is_enabled: true
+    request_url: https://n8n.lefrancis.org/webhook/slack-approval
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false
