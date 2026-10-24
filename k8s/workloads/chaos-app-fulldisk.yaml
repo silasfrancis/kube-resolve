@@ -1,5 +1,5 @@
 # Full-disk scenario. An emptyDir with sizeLimit IS enforced: when /fill pushes the volume past
-# 100Mi, the kubelet evicts the pod (checked periodically, so allow about a minute).
+# 100Mi, the kubelet evicts the pod.
 # The diagnosis should name eviction for exceeding the ephemeral volume limit.
 apiVersion: apps/v1
 kind: Deployment
