@@ -1,6 +1,4 @@
 # Loki, single binary with filesystem storage, installed as release "loki" in namespace "monitoring".
-# Key names follow the grafana/loki 6.x chart; confirm with `helm show values grafana/loki`
-# and `helm template` before relying on them.
 deploymentMode: SingleBinary
 
 loki:

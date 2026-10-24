@@ -1,7 +1,6 @@
 # Grafana Alloy ships pod logs to Loki, installed as release "alloy" in namespace "monitoring".
 # Logs are read through the Kubernetes API (loki.source.kubernetes), so no host mounts are needed
-# and a single Deployment replica sees every pod. Do not switch to a DaemonSet with this
-# config: every instance would tail every pod and duplicate the logs.
+# and a single Deployment replica sees every pod.
 # Labels available to n8n's LogQL queries: namespace, pod, container, app, node.
 controller:
   type: deployment
