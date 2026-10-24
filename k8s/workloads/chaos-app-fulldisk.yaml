@@ -1,0 +1,67 @@
+# Full-disk scenario. An emptyDir with sizeLimit IS enforced: when /fill pushes the volume past
+# 100Mi, the kubelet evicts the pod (checked periodically, so allow about a minute).
+# The diagnosis should name eviction for exceeding the ephemeral volume limit.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chaos-app-fulldisk
+  namespace: workloads
+  labels:
+    app.kubernetes.io/name: chaos-app-fulldisk
+    app.kubernetes.io/part-of: kube-resolve
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: chaos-app-fulldisk
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: chaos-app-fulldisk
+        app.kubernetes.io/part-of: kube-resolve
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: chaos-app
+          image: kube-resolve/chaos-app:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: DATA_DIR
+              value: /data
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: scratch
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: scratch
+          emptyDir:
+            sizeLimit: 100Mi

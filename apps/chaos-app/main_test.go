@@ -104,6 +104,18 @@ func TestCrashCallsExit(t *testing.T) {
 	}
 }
 
+func TestFillCap(t *testing.T) {
+	_, h := testServer(false, 0, t.TempDir())
+	for i := 0; i < 2; i++ {
+		if c := do(h, "POST", "/fill?mb=200").Code; c != 200 {
+			t.Fatalf("fill %d = %d", i, c)
+		}
+	}
+	if c := do(h, "POST", "/fill?mb=1").Code; c != 400 {
+		t.Fatalf("fill past the cap = %d, want 400", c)
+	}
+}
+
 func TestFill(t *testing.T) {
 	dir := t.TempDir()
 	_, h := testServer(false, 0, dir)

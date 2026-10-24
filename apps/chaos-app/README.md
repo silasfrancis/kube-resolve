@@ -17,7 +17,7 @@ scenarios and k6 load tests. Standard library only (no dependencies). Logs are J
 | `/slow?ms=500` | Delays the reply; without `ms`, uses the configured `slow_ms` |
 | `/crash` | Replies, then exits with code 1 |
 | `GET /config`, `POST /config?error_rate=0.3&slow_ms=500` | Read or change `error_rate` and `slow_ms` at runtime (no redeploy, good for k6) |
-| `POST /fill?mb=50`, `DELETE /fill` | Write or remove filler files in `DATA_DIR` (PVC variant only) |
+| `POST /fill?mb=50`, `DELETE /fill` | Write or remove filler files in `DATA_DIR`. Max 200 MB per call, 400 MB total (on kind a PVC is an unlimited host directory) |
 | `GET /metrics` | Prometheus metrics |
 
 ## Settings (environment variables)
@@ -56,7 +56,8 @@ task -t apps/chaos-app/Taskfile.yaml rollout-bad   # faulty version
 - `manifests/chaos-app.yaml`: Deployment (2 replicas, 64Mi memory limit so `/leak` ends in OOMKilled,
   250m CPU limit for scaling tests), Service, ServiceMonitor. Label `app.kubernetes.io/name: chaos-app`
   (Alloy turns it into the `app` log label).
-- `manifests/chaos-app-pvc.yaml`: 100Mi PVC plus a single-replica Deployment (`Recreate`) named `chaos-app-pvc`.
+- `manifests/chaos-app-pvc.yaml`: PVC (default StorageClass) plus a single-replica Deployment (`Recreate`) named `chaos-app-pvc`. For bound and Pending PVC scenarios; on kind the size is not enforced.
+- `manifests/chaos-app-fulldisk.yaml`: `chaos-app-fulldisk` with a 100Mi `emptyDir` `sizeLimit`; `/fill` past it gets the pod evicted (not tested on kind).
 - Both live in the `workloads` namespace, which `n8n-diagnose` and `n8n-remediate` already cover.
 
 ## Not done yet

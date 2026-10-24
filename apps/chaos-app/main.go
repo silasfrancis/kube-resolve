@@ -24,6 +24,9 @@ import (
 	"time"
 )
 
+// Total size /fill may write in DATA_DIR.
+const maxFillMB = 400
+
 // Set at build time: -ldflags "-X main.version=1.0.0 -X main.faulty=true"
 var (
 	version = "dev"
@@ -183,13 +186,25 @@ func (s *server) setConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"error_rate": s.errorRate, "slow_ms": s.slowMS})
 }
 
-// POST /fill?mb=50 writes a file of that size into DATA_DIR (the PVC variant) to fill the volume.
+// POST /fill?mb=50 writes a file of that size into DATA_DIR. Capped (maxFillMB total) because on kind a
+// PVC is just a host directory with no size limit, so an uncapped fill would eat the VM's disk.
 func (s *server) fill(w http.ResponseWriter, r *http.Request) {
 	if s.dataDir == "" {
 		http.Error(w, "DATA_DIR is not set", http.StatusBadRequest)
 		return
 	}
-	mb := intParam(r, "mb", 50, 1, 10240)
+	mb := intParam(r, "mb", 50, 1, 200)
+	existing, _ := filepath.Glob(filepath.Join(s.dataDir, "fill-*.bin"))
+	var usedMB int
+	for _, f := range existing {
+		if st, err := os.Stat(f); err == nil {
+			usedMB += int(st.Size() >> 20)
+		}
+	}
+	if usedMB+mb > maxFillMB {
+		http.Error(w, fmt.Sprintf("fill cap reached: %d MB used, cap is %d MB", usedMB, maxFillMB), http.StatusBadRequest)
+		return
+	}
 	path := filepath.Join(s.dataDir, fmt.Sprintf("fill-%d.bin", time.Now().UnixNano()))
 	f, err := os.Create(path)
 	if err != nil {
@@ -206,8 +221,8 @@ func (s *server) fill(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.log.Warn("volume filled", "added_mb", mb, "file", path)
-	writeJSON(w, 200, map[string]any{"written_mb": mb, "file": path})
+	s.log.Warn("volume filled", "added_mb", mb, "total_mb", usedMB+mb, "file", path)
+	writeJSON(w, 200, map[string]any{"written_mb": mb, "total_mb": usedMB + mb, "file": path})
 }
 
 func (s *server) clearFill(w http.ResponseWriter, r *http.Request) {
