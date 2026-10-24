@@ -40,7 +40,7 @@ services:
 
   # One-shot: applies db/migrations as the `migrator` role, then exits.
   migrate:
-    image: ghcr.io/amacneil/dbmate:${DBMATE_VERSION}
+    image: amacneil/dbmate:${DBMATE_VERSION}
     restart: "no"
     depends_on:
       postgres:
@@ -61,11 +61,13 @@ services:
       - no-new-privileges:true
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION}
+    image: n8nio/n8n:${N8N_VERSION}
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     ports:
       # Loopback only. Reach it from your laptop with an SSH tunnel.
       - "127.0.0.1:${N8N_PORT:-5678}:5678"
