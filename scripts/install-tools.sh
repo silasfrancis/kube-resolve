@@ -69,9 +69,11 @@ JSON
   fi
   as_root systemctl enable --now docker
 
-  if ! id -nG "$USER" | grep -qw docker; then
-    as_root usermod -aG docker "$USER"
-    warn "Added $USER to the docker group. Log out and back in (or run: newgrp docker) before using docker without sudo."
+  # $USER is not always set (non-interactive shells), so fall back to id.
+  local me="${USER:-$(id -un)}"
+  if ! id -nG "$me" | grep -qw docker; then
+    as_root usermod -aG docker "$me"
+    warn "Added $me to the docker group. Log out and back in (or run: newgrp docker) before using docker without sudo."
   fi
 }
 
@@ -81,7 +83,9 @@ install_kube_tools() {
   for v in KIND_VERSION KUBECTL_VERSION HELM_VERSION TASK_VERSION; do require_var "$v"; done
   arch="$(dpkg --print-architecture)"        # amd64 or arm64
   tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
+  # Double quotes on purpose: $tmp is expanded now. It is a local variable, so a single-quoted trap
+  # would fail with "unbound variable" when it runs at exit, after this function has returned.
+  trap "rm -rf '$tmp'" EXIT
 
   get()    { curl -fsSL --retry 3 --connect-timeout 15 -o "$2" "$1"; }
   verify() { [[ "$(sha256sum "$1" | awk '{print $1}')" == "$2" ]] || die "checksum mismatch for $(basename "$1")"; }
