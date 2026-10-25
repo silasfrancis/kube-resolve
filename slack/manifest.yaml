@@ -1,6 +1,5 @@
 # Slack app manifest. In Slack: api.slack.com/apps -> Create New App -> From a manifest -> paste this.
 # Callback URLs match the cloudflared rules (only these two paths are exposed on n8n.lefrancis.org).
-# The two callbacks are built in Phase 5; until then Slack just has URLs that return 404.
 display_information:
   name: KubeResolve
   description: Kubernetes incident alerts, approvals and investigations
