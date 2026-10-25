@@ -6,6 +6,16 @@
 #   bash scripts/push-to-vm.sh --env    also overwrite .env on the VM with your local .env
 #
 # VM_HOST (user@host, or an alias from ~/.ssh/config) and VM_DIR come from .env.
+# Sample ~/.ssh/config
+#   mkdir -p ~/.ssh && chmod 700 ~/.ssh
+#   cat >> ~/.ssh/config <<'EOF'
+#   Host oracle-vm
+#       HostName [IP_ADDRESS]
+#       User ubuntu
+#       IdentityFile ~/.ssh/oracle_vm
+#       IdentitiesOnly yes
+#   EOF
+#   chmod 600 ~/.ssh/config ~/.ssh/oracle_vm
 #
 # Not sent: everything listed in .pushignore, plus .git, .env, compose/secrets and compose/certs.
 # Sent on their own: .env (only the first time, or with --env) and

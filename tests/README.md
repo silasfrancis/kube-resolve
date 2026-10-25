@@ -1,0 +1,70 @@
+# tests/
+
+Tests that run **without a Kubernetes cluster**. Integration tests talk to the n8n webhooks the way Alertmanager
+does (an HTTP POST with the bearer token) and then check what landed in Postgres. The folder grows with every
+phase; see "Rules for every phase" below.
+
+```bash
+tests/run.sh unit          # Code-node snippets and other pure logic. Needs only Node 22.
+tests/run.sh sql           # queries against a throwaway Postgres with the real migrations. Needs Docker.
+tests/run.sh integration   # fixtures posted to the running n8n. Needs the stack up, not the cluster.
+tests/run.sh all           # everything (default). Exit code is non-zero if anything failed.
+```
+
+## Layout
+| Path | What |
+|---|---|
+| `fixtures/<source>/` | Input payloads, shared by every layer. `alertmanager/` today; later `slack/`, `ai/` |
+| `unit/` | Runs the exact snippets from `workflows/code/` with fake n8n variables (`node --test`) |
+| `sql/` | `run.sh` starts a Postgres of the stack's version, applies `db/migrations`, runs `ingest.sh` |
+| `integration/phaseN-*.sh` | One script per phase; `run.sh` runs them all in order |
+| `lib/common.sh`, `lib/n8n.sh` | `check`, `expect`, `poll`, `db`, `post_alert`, `reset_test_data`, `require_n8n` |
+
+## Running the integration tests
+On the VM, from the repo root, with the stack up and workflows `01 ingest`, `02 orchestrator` and `06 notify`
+**active** (the production webhook URL is used):
+```bash
+tests/run.sh integration
+KR_SKIP_SLACK=1 tests/run.sh integration     # skip the check that needs the Slack app
+```
+From your PC after `bash scripts/push-to-vm.sh`: `ssh -t oracle-vm 'cd kube-resolve && tests/run.sh integration'`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `N8N_URL` | `http://127.0.0.1:5678` | where n8n listens |
+| `N8N_WEBHOOK_BASE` | `webhook` | use `webhook-test` while a workflow is open in the editor listening for a test event |
+| `KR_WEBHOOK_TOKEN_FILE` | `compose/secrets/alertmanager_webhook_token` | the bearer token |
+| `KR_PSQL_CMD` | `docker compose ... exec -T postgres psql -U postgres -d incidents` | any command that reads SQL on stdin |
+| `KR_SKIP_SLACK` | unset | `1` skips checks that need a Slack message to have been posted |
+
+## Safety
+- Every fixture uses the namespace `kr-test`. `reset_test_data` deletes **only** incidents with that namespace
+  (their events, approvals and actions go with them through `on delete cascade`). Real incidents are not touched.
+- Created incidents make `06 notify` post a real Slack message in your channel (title mentions `kr-test`).
+- Pods in `kr-test` do not exist, so ingest's API lookup gets a 404 and falls back to the name guess.
+  The expected workload is identical, so the tests pass with or without a cluster running.
+
+## Current coverage
+| Phase | Where | Checks |
+|---|---|---|
+| 2 | `unit/snippets.test.js` | 5 snippets, 15 tests, including a full chain run that must produce the documented fingerprint |
+| 2 | `sql/ingest.sh` | created, duplicate, resolved, reopen in and out of the window, remediating and awaiting-approval handling, ignored, 20-way race, notify queries (16 checks) |
+| 2 | `integration/phase2-ingest.sh` | firing, duplicate, one pod resolved, all resolved, reopen, new incident after the window, wrong token, malformed payload, 20-request burst (27 checks) |
+
+## What was verified, and what was not
+- `unit` and `sql` were run for real (Node 22, Postgres 16, your migration).
+- `integration` was run against a private stand-in that executes the real snippets and SQL behind an HTTP
+  server, to shake out the scripts themselves (27 of 27 passed, and the runner exits 1 when n8n is down).
+  It has **not** been run against your real n8n 2.43.5: that depends on the workflows being wired as specced.
+  The Slack check was not exercised at all.
+
+## Rules for every phase  (copy into SESSION_CONTEXT.md)
+1. Every phase that adds or changes a workflow also adds tests here. No phase is finished without them.
+2. New input shapes go in `fixtures/<source>/`, using the `kr-test` namespace and workload `kr-test-app`.
+3. Every new Code-node snippet in `workflows/code/` gets a unit test that runs the file itself, not a copy.
+4. Every new or changed query in `workflows/sql/` gets a case in `tests/sql/`.
+5. Add `integration/phaseN-<name>.sh`: post fixtures to the n8n webhooks, assert on Postgres. It must pass with no
+   cluster, so stub or degrade at the edges (fixtures instead of the API, Slack and Gemini checks skippable).
+   Scenarios that really need Kubernetes belong to `chaos/` (Phase 9), not here.
+6. Only ever delete test data by the `kr-test` namespace. Never truncate tables.
+7. Update the coverage table above and keep `tests/run.sh all` green. CI (Phase 9) just calls it.
