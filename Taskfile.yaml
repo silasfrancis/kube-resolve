@@ -151,7 +151,7 @@ tasks:
       - |
         {{.KC}} apply -f k8s/manifests/00-namespaces.yaml
         {{.KC}} apply -f k8s/manifests/rbac/
-        {{.KC}} apply -f k8s/manifests/workloads/
+        # {{.KC}} apply -f k8s/manifests/workloads/
       - task: cluster:tokens
 
   cluster:tokens:

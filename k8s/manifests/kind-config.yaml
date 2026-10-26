@@ -16,6 +16,8 @@ nodes:
         kind: ClusterConfiguration
         apiServer:
           certSANs:
+            - 127.0.0.1
+            - localhost
             - kube-resolve-control-plane
   - role: worker
   - role: worker

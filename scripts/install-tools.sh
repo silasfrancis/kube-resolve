@@ -92,6 +92,11 @@ install_kube_tools() {
   # has <version> <command...>: is the tool already installed at that version?
   has()    { local want="$1" out; shift; out="$("$@" 2>/dev/null || true)"; [[ $out == *"$want"* ]]; }
 
+  # kind needs cgroup v2; some cloud images still boot with v1.
+  if [[ "$(stat -fc %T /sys/fs/cgroup)" != cgroup2fs ]]; then
+    warn "This host is on cgroup v1. Enable v2 (systemd.unified_cgroup_hierarchy=1, see /etc/default/grub.d/) and reboot before creating the kind cluster."
+  fi
+
   if has "$KIND_VERSION" kind version; then
     log "kind $KIND_VERSION already installed"
   else
