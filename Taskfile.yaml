@@ -5,7 +5,7 @@ version: "3"
 dotenv: [".env"]
 
 vars:
-  CLUSTER: kube-resolve              # also named in k8s/kind-config.yaml (cluster name and certSAN)
+  CLUSTER: kube-resolve              # also named in k8s/manifests/kind-config.yaml (cluster name and certSAN)
   KC: kubectl --context kind-kube-resolve
   API_URL: https://kube-resolve-control-plane:6443
   SECRETS: compose/secrets
@@ -69,6 +69,12 @@ tasks:
     cmds:
       - docker compose {{.CLI_ARGS}}
 
+  compose:env:
+    desc: 'Print exports so plain docker compose works in your shell: eval "$(task compose:env)"'
+    silent: true
+    cmds:
+      - echo "export COMPOSE_FILE={{.COMPOSE_FILES}} COMPOSE_ENV_FILES={{.ROOT_DIR}}/.env"
+
   # ---------------------------------------------------------------- kind cluster
 
   cluster:up:
@@ -86,7 +92,7 @@ tasks:
       - |
         kind get clusters | grep -qx {{.CLUSTER}} || \
           kind create cluster --name {{.CLUSTER}} --image "${KIND_NODE_IMAGE:?set KIND_NODE_IMAGE in .env}" \
-            --config k8s/kind-config.yaml --wait 180s
+            --config k8s/manifests/kind-config.yaml --wait 180s
       - '{{.KC}} wait --for=condition=Ready nodes --all --timeout=180s'
       - mkdir -p compose/certs
       - |
@@ -102,26 +108,38 @@ tasks:
     desc: Install Prometheus, Alertmanager, Grafana, Loki and Alloy plus the alert rules (safe to re-run)
     cmds:
       - task: secrets
-      - '{{.KC}} apply -f k8s/00-namespaces.yaml'
+      - '{{.KC}} apply -f k8s/manifests/00-namespaces.yaml'
       - |
         {{.KC}} -n monitoring create secret generic alertmanager-n8n --from-file=token={{.SECRETS}}/alertmanager_webhook_token --dry-run=client -o yaml | {{.KC}} apply -f -
         {{.KC}} -n monitoring create secret generic grafana-admin --from-literal=admin-user=admin --from-file=admin-password={{.SECRETS}}/grafana_admin_password --dry-run=client -o yaml | {{.KC}} apply -f -
+      - |
+        # Slack webhook URLs for Alertmanager (heartbeat and critical alerts), from gitignored files.
+        # Without the files a placeholder Secret is created so the Alertmanager pod can still start.
+        hb={{.SECRETS}}/slack_heartbeat_webhook_url
+        cr={{.SECRETS}}/slack_critical_webhook_url
+        if [ -s "$hb" ] && [ -s "$cr" ]; then
+          {{.KC}} -n monitoring create secret generic alertmanager-slack --from-file=heartbeat-url="$hb" --from-file=critical-url="$cr" --dry-run=client -o yaml | {{.KC}} apply -f -
+        else
+          echo "WARNING: $hb or $cr is missing, so alertmanager-slack holds placeholders and Slack posts will fail."
+          echo "Create both files, re-run this task, then delete the alertmanager pod so it reloads them."
+          {{.KC}} -n monitoring create secret generic alertmanager-slack --from-literal=heartbeat-url=https://invalid.example/slack --from-literal=critical-url=https://invalid.example/slack --dry-run=client -o yaml | {{.KC}} apply -f -
+        fi
       - helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
       - helm repo add grafana https://grafana.github.io/helm-charts --force-update
       - helm repo update
       - |
         helm --kube-context kind-kube-resolve upgrade --install kps prometheus-community/kube-prometheus-stack \
-          -n monitoring -f helm/kube-prometheus-stack.values.yaml --wait --timeout 10m \
+          -n monitoring -f k8s/helm/kube-prometheus-stack.values.yaml --wait --timeout 10m \
           ${KPS_CHART_VERSION:+--version $KPS_CHART_VERSION}
-      - '{{.KC}} apply -f k8s/monitoring/alert-rules.yaml'
+      - '{{.KC}} apply -f k8s/manifests/monitoring/alert-rules.yaml'
       - |
         helm --kube-context kind-kube-resolve upgrade --install loki grafana/loki \
-          -n monitoring -f helm/loki.values.yaml --wait --timeout 10m \
+          -n monitoring -f k8s/helm/loki.values.yaml --wait --timeout 10m \
           ${LOKI_CHART_VERSION:+--version $LOKI_CHART_VERSION}
-      - '{{.KC}} apply -f k8s/monitoring/loki-nodeport.yaml'
+      - '{{.KC}} apply -f k8s/manifests/monitoring/loki-nodeport.yaml'
       - |
         helm --kube-context kind-kube-resolve upgrade --install alloy grafana/alloy \
-          -n monitoring -f helm/alloy.values.yaml --wait --timeout 10m \
+          -n monitoring -f k8s/helm/alloy.values.yaml --wait --timeout 10m \
           ${ALLOY_CHART_VERSION:+--version $ALLOY_CHART_VERSION}
       - |
         echo "Installed charts (copy the versions into .env to pin them):"
@@ -131,9 +149,9 @@ tasks:
     desc: Apply namespaces, RBAC and the sample workload, then export the ServiceAccount tokens
     cmds:
       - |
-        {{.KC}} apply -f k8s/00-namespaces.yaml
-        {{.KC}} apply -f k8s/rbac/
-        {{.KC}} apply -f k8s/workloads/
+        {{.KC}} apply -f k8s/manifests/00-namespaces.yaml
+        {{.KC}} apply -f k8s/manifests/rbac/
+        {{.KC}} apply -f k8s/manifests/workloads/
       - task: cluster:tokens
 
   cluster:tokens:

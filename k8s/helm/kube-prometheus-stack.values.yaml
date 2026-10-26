@@ -122,7 +122,7 @@ grafana:
     type: NodePort
     nodePort: 30300
   admin:
-    existingSecret: grafana-admin     # created by scripts/07
+    existingSecret: grafana-admin
     userKey: admin-user
     passwordKey: admin-password
   additionalDataSources:

@@ -80,7 +80,7 @@ services:
       DB_POSTGRESDB_PASSWORD_FILE: /run/secrets/n8n_db_password
       N8N_ENCRYPTION_KEY_FILE: /run/secrets/n8n_encryption_key
       # URLs: public hostname is SUBDOMAIN.DOMAIN_NAME (set in the root .env)
-      N8N_HOST: ${SUBDOMAIN:?set SUBDOMAIN in .env}.${DOMAIN_NAME:?set DOMAIN_NAME in .env}
+      N8N_HOST: ${SUBDOMAIN}.${DOMAIN_NAME}
       N8N_PORT: "5678"
       N8N_PROTOCOL: https
       N8N_WEBHOOK_URL: https://${SUBDOMAIN}.${DOMAIN_NAME}/
