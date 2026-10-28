@@ -77,6 +77,16 @@ JSON
   fi
 }
 
+# Installed from NodeSource's apt repo
+install_node() {
+  if command -v node >/dev/null && [[ "$(node -v)" == v22.* ]]; then
+    log "Node.js already installed: $(node -v)"
+    return 0
+  fi
+  log "Installing Node.js 22 from NodeSource"
+  curl -fsSL https://deb.nodesource.com/setup_22.x | as_root bash -
+  as_root apt-get install -y nodejs
+}
 install_kube_tools() {
   load_env
   local v arch tmp
@@ -160,6 +170,7 @@ if [[ $MODE == pc ]]; then
   install_cloudflared
 else
   install_docker
+  install_node
   install_kube_tools
 fi
 log "Done."
