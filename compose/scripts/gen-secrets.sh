@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Generates compose/secrets/* (gitignored). Never overwrites an existing file,
 # so re-running is safe. The n8n encryption key in particular must never change
-# once credentials are stored: back it up somewhere other than this VM.
+# once credentials are stored: back it up somewhere other than the current host.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/secrets"

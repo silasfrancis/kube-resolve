@@ -1,21 +1,26 @@
 # cloudflared ingress rules. Committed to Git: it contains no secrets
 # (the tunnel UUID is an identifier, the credentials file is a Docker secret).
 #
-# Two hostnames on one tunnel (cloudflared uses the first rule that matches):
+# Four hostnames on one tunnel (cloudflared uses the first rule that matches):
 #
-#  1. n8n.lefrancis.org        Slack callbacks ONLY. Everything except the two webhook
-#                              paths gets a 404 at cloudflared, before reaching n8n.
+#  1. n8n.lefrancis.org         Slack callbacks ONLY. Everything except the two webhook
+#                               paths gets a 404 at cloudflared, before reaching n8n.
 #       Slack Interactivity Request URL : https://n8n.lefrancis.org/webhook/slack-approval
 #       Slack slash command /investigate: https://n8n.lefrancis.org/webhook/slack-investigate
 #       (n8n Webhook nodes must use the paths  slack-approval  and  slack-investigate)
 #
-#  2. n8n-admin.lefrancis.org  The n8n editor. MUST sit behind a Cloudflare Access
-#                              application (allow only your identity) before the stack is
-#                              started. See compose/README.md.
+#  2. n8n-admin.lefrancis.org   The n8n editor. MUST sit behind a Cloudflare Access
+#                               application (allow only your identity) before the stack is
+#                               started. See compose/README.md.
 #
-# If you change a hostname here, change SUBDOMAIN / EDITOR_SUBDOMAIN / DOMAIN_NAME in .env too.
+#  3. prometheus.lefrancis.org  Prometheus UI/API (kind NodePort 30090). MUST sit behind Cloudflare Access.
+#  4. grafana.lefrancis.org     Grafana (kind NodePort 30300).           MUST sit behind Cloudflare Access.
+#                               The cloudflared container must be on the kind Docker network
+#                               to resolve kube-resolve-control-plane.
+#
+# If you change a hostname here, change the matching *_SUBDOMAIN / DOMAIN_NAME in .env too.
 
-tunnel: db7b3c03-0e1b-4cab-86c7-1f9aab5343e1
+tunnel: 68dd8397-48c8-4fb2-8ed1-6f59bb4a3442
 credentials-file: /run/secrets/cloudflared_credentials
 
 ingress:
@@ -27,5 +32,11 @@ ingress:
   # The editor, on its own hostname (protected by Cloudflare Access)
   - hostname: n8n-admin.lefrancis.org
     service: http://n8n:5678
+
+  # Monitoring UIs, each on its own hostname (protected by Cloudflare Access)
+  - hostname: prometheus.lefrancis.org
+    service: http://kube-resolve-control-plane:30090
+  - hostname: grafana.lefrancis.org
+    service: http://kube-resolve-control-plane:30300
 
   - service: http_status:404

@@ -13,6 +13,10 @@ services:
     networks:
       kind: {}
 
+  cloudflared:
+    networks:
+      kind: {}
+
 networks:
   kind:
     external: true

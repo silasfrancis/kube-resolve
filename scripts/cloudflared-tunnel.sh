@@ -34,9 +34,16 @@ load_env
 require_var DOMAIN_NAME
 require_var SUBDOMAIN
 require_var EDITOR_SUBDOMAIN
+: "${PROMETHEUS_SUBDOMAIN:=prometheus}"
+: "${GRAFANA_SUBDOMAIN:=grafana}"
+
 DOMAIN="$DOMAIN_NAME"
 HOOK_FQDN="${SUBDOMAIN}.${DOMAIN}"
 EDITOR_FQDN="${EDITOR_SUBDOMAIN}.${DOMAIN}"
+PROM_FQDN="${PROMETHEUS_SUBDOMAIN}.${DOMAIN}"
+GRAFANA_FQDN="${GRAFANA_SUBDOMAIN}.${DOMAIN}"
+HOSTS=("$HOOK_FQDN" "$EDITOR_FQDN" "$PROM_FQDN" "$GRAFANA_FQDN")
+
 CF_DIR="$HOME/.cloudflared"
 CONFIG="$COMPOSE_DIR/cloudflared/config.yaml"
 CREDS_DEST="$COMPOSE_DIR/secrets/cloudflared-credentials.json"
@@ -44,6 +51,8 @@ CREDS_DEST="$COMPOSE_DIR/secrets/cloudflared-credentials.json"
 [[ -f $CONFIG ]] || die "missing $CONFIG"
 echo "Webhook host : $HOOK_FQDN"
 echo "Editor host  : $EDITOR_FQDN"
+echo "Prometheus   : $PROM_FQDN"
+echo "Grafana      : $GRAFANA_FQDN"
 echo "Tunnel name  : $TUNNEL_NAME"
 echo
 
@@ -74,7 +83,7 @@ log "Tunnel UUID: $TUNNEL_ID"
 The tunnel exists but its credentials are not on this machine. Delete and recreate it:
   cloudflared tunnel delete $TUNNEL_NAME   (then re-run this script)"
 
-for FQDN in "$HOOK_FQDN" "$EDITOR_FQDN"; do
+for FQDN in "${HOSTS[@]}"; do
   log "Routing DNS: $FQDN -> tunnel"
   if out="$(cloudflared tunnel route dns "$TUNNEL_NAME" "$FQDN" 2>&1)"; then
     echo "$out" | sed 's/^/  /'
@@ -89,7 +98,7 @@ done
 
 log "Writing tunnel UUID into compose/cloudflared/config.yaml"
 sed -i -E "s|^tunnel:.*|tunnel: ${TUNNEL_ID}|" "$CONFIG"
-for FQDN in "$HOOK_FQDN" "$EDITOR_FQDN"; do
+for FQDN in "${HOSTS[@]}"; do
   grep -q "hostname: ${FQDN}\$" "$CONFIG" || warn "ingress hostname in config.yaml is missing ${FQDN}; edit it to match"
 done
 

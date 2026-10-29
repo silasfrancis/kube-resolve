@@ -262,7 +262,7 @@ tasks:
         echo "  Kubernetes API : {{.API_URL}}"
         echo "  Prometheus     : http://kube-resolve-control-plane:30090"
         echo "  Loki           : http://kube-resolve-control-plane:30310"
-        echo "Grafana: {{.KC}} -n monitoring port-forward svc/kps-grafana 3000:80   (password: {{.SECRETS}}/grafana_admin_password)"
+        echo "  Grafana        : http://kube-resolve-control-plane:30300"   (password: {{.SECRETS}}/grafana_admin_password)"
         echo "n8n credentials (Header Auth, header Authorization, value 'Bearer <token>'):"
         echo "  k8s-diagnose        <- {{.SECRETS}}/n8n_diagnose_token"
         echo "  k8s-remediate       <- {{.SECRETS}}/n8n_remediate_token"
