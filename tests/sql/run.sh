@@ -22,4 +22,9 @@ for m in "$KR_ROOT"/db/migrations/*.sql; do
   awk '/-- migrate:up/{f=1;next} /-- migrate:down/{f=0} f' "$m" | $PSQL_CMD >/dev/null || { echo "migration failed: $m" >&2; exit 2; }
 done
 
-KR_SQL_PSQL="$PSQL_CMD" bash "$KR_ROOT/tests/sql/ingest.sh"
+rc=0
+for t in "$KR_ROOT"/tests/sql/*.sh; do      # ingest.sh, phase3.sh, ... (every phase adds its own file)
+  [[ $(basename "$t") == run.sh ]] && continue
+  KR_SQL_PSQL="$PSQL_CMD" bash "$t" || rc=1
+done
+exit $rc

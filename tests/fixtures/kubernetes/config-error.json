@@ -1,0 +1,132 @@
+{
+  "incident": {
+    "incident_id": 42,
+    "cluster": "kube-resolve",
+    "namespace": "workloads",
+    "workload": "deployment/chaos-app",
+    "alert_type": "CrashLoopBackOff",
+    "severity": "warning",
+    "started_at": "2026-10-26T10:00:00.000Z",
+    "reopen_count": 0,
+    "pods": [
+      "chaos-app-7d9f8b6c5d-cfg11"
+    ]
+  },
+  "responses": {
+    "pod:chaos-app-7d9f8b6c5d-cfg11": {
+      "statusCode": 200,
+      "body": {
+        "metadata": {
+          "name": "chaos-app-7d9f8b6c5d-cfg11",
+          "namespace": "workloads",
+          "ownerReferences": [
+            {
+              "kind": "ReplicaSet",
+              "name": "chaos-app-7d9f8b6c5d",
+              "controller": true
+            }
+          ]
+        },
+        "spec": {
+          "nodeName": "kube-resolve-worker",
+          "containers": [
+            {
+              "name": "app",
+              "image": "kube-resolve/chaos-app:1.0.0",
+              "resources": {
+                "limits": {
+                  "memory": "64Mi"
+                },
+                "requests": {
+                  "memory": "32Mi"
+                }
+              },
+              "env": [
+                {
+                  "name": "DB_PASSWORD",
+                  "value": "hunter2-super-secret"
+                }
+              ]
+            }
+          ],
+          "volumes": [
+            {
+              "name": "creds",
+              "secret": {
+                "secretName": "db-creds"
+              }
+            }
+          ]
+        },
+        "status": {
+          "phase": "Pending",
+          "conditions": [
+            {
+              "type": "Ready",
+              "status": "False"
+            }
+          ],
+          "containerStatuses": [
+            {
+              "name": "app",
+              "image": "kube-resolve/chaos-app:1.0.0",
+              "ready": false,
+              "restartCount": 0,
+              "state": {
+                "waiting": {
+                  "reason": "CreateContainerConfigError",
+                  "message": "secret \"db-creds\" not found"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "events:chaos-app-7d9f8b6c5d-cfg11": {
+      "statusCode": 200,
+      "body": {
+        "items": [
+          {
+            "type": "Warning",
+            "reason": "Failed",
+            "message": "Error: secret \"db-creds\" not found",
+            "count": 3,
+            "lastTimestamp": "2026-10-26T10:01:00Z",
+            "source": {
+              "component": "kubelet"
+            },
+            "involvedObject": {
+              "kind": "Pod",
+              "name": "chaos-app-7d9f8b6c5d-x2k9q"
+            }
+          }
+        ]
+      }
+    },
+    "logs:chaos-app-7d9f8b6c5d-cfg11": {
+      "statusCode": 400,
+      "body": {
+        "message": "container \"app\" in pod is waiting to start: CreateContainerConfigError"
+      }
+    },
+    "logs-previous:chaos-app-7d9f8b6c5d-cfg11": {
+      "statusCode": 400,
+      "body": {
+        "message": "previous terminated container not found"
+      }
+    },
+    "namespace-pods": {
+      "statusCode": 200,
+      "body": {
+        "items": []
+      }
+    },
+    "deployment": {
+      "statusCode": 500,
+      "body": {
+        "message": "internal error"
+      }
+    }
+  }
+}

@@ -50,6 +50,9 @@ From your PC after `bash scripts/push-to-vm.sh`: `ssh -t oracle-vm 'cd kube-reso
 | 2 | `unit/snippets.test.js` | 5 snippets, 15 tests, including a full chain run that must produce the documented fingerprint |
 | 2 | `sql/ingest.sh` | created, duplicate, resolved, reopen in and out of the window, remediating and awaiting-approval handling, ignored, 20-way race, notify queries (16 checks) |
 | 2 | `integration/phase2-ingest.sh` | firing, duplicate, one pod resolved, all resolved, reopen, new incident after the window, wrong token, malformed payload, 20-request burst (27 checks) |
+| 3 | `unit/diagnose.test.js` | `6-diagnose-plan.js`, `7-diagnose-evidence.js`, `5-notify-blocks.js` against recorded Kubernetes, Prometheus and Loki responses (`fixtures/kubernetes/`, 6 failure scenarios): request planning, redaction, hints, partial evidence, size caps, Slack evidence section (22 tests) |
+| 3 | `sql/phase3.sh` | `orchestrator-start`, `diagnose-load`, `evidence-insert`, `notify-load`, run as a role with n8n_app's rights (29 checks) |
+| 3 | `integration/phase3-diagnose.sh` | firing alert starts the investigation, evidence and diagnose outcome stored (partial without kr-test pods), duplicate does not investigate again, reopen investigates again |
 
 ## What was verified, and what was not
 - `unit` and `sql` were run for real (Node 22, Postgres 16, your migration).

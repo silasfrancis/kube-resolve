@@ -1,0 +1,442 @@
+{
+  "incident": {
+    "incident_id": 42,
+    "cluster": "kube-resolve",
+    "namespace": "workloads",
+    "workload": "deployment/chaos-app",
+    "alert_type": "OOMKilled",
+    "severity": "warning",
+    "started_at": "2026-10-26T10:00:00.000Z",
+    "reopen_count": 0,
+    "pods": [
+      "chaos-app-7d9f8b6c5d-x2k9q",
+      "chaos-app-7d9f8b6c5d-m4t7z"
+    ]
+  },
+  "responses": {
+    "pod:chaos-app-7d9f8b6c5d-x2k9q": {
+      "statusCode": 200,
+      "body": {
+        "metadata": {
+          "name": "chaos-app-7d9f8b6c5d-x2k9q",
+          "namespace": "workloads",
+          "ownerReferences": [
+            {
+              "kind": "ReplicaSet",
+              "name": "chaos-app-7d9f8b6c5d",
+              "controller": true
+            }
+          ]
+        },
+        "spec": {
+          "nodeName": "kube-resolve-worker",
+          "containers": [
+            {
+              "name": "app",
+              "image": "kube-resolve/chaos-app:1.0.0",
+              "resources": {
+                "limits": {
+                  "memory": "64Mi"
+                },
+                "requests": {
+                  "memory": "32Mi"
+                }
+              },
+              "env": [
+                {
+                  "name": "DB_PASSWORD",
+                  "value": "hunter2-super-secret"
+                }
+              ]
+            }
+          ]
+        },
+        "status": {
+          "phase": "Running",
+          "startTime": "2026-10-26T09:50:00Z",
+          "conditions": [
+            {
+              "type": "Ready",
+              "status": "False"
+            }
+          ],
+          "containerStatuses": [
+            {
+              "name": "app",
+              "image": "kube-resolve/chaos-app:1.0.0",
+              "ready": false,
+              "restartCount": 6,
+              "state": {
+                "waiting": {
+                  "reason": "CrashLoopBackOff",
+                  "message": "back-off 2m40s restarting failed container"
+                }
+              },
+              "lastState": {
+                "terminated": {
+                  "reason": "OOMKilled",
+                  "exitCode": 137,
+                  "startedAt": "2026-10-26T09:58:00Z",
+                  "finishedAt": "2026-10-26T09:58:09Z"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "pod:chaos-app-7d9f8b6c5d-m4t7z": {
+      "statusCode": 404,
+      "body": {
+        "kind": "Status",
+        "message": "pods \"chaos-app-7d9f8b6c5d-m4t7z\" not found"
+      }
+    },
+    "events:chaos-app-7d9f8b6c5d-x2k9q": {
+      "statusCode": 200,
+      "body": {
+        "items": [
+          {
+            "type": "Warning",
+            "reason": "BackOff",
+            "message": "Back-off restarting failed container app",
+            "count": 3,
+            "lastTimestamp": "2026-10-26T10:01:00Z",
+            "source": {
+              "component": "kubelet"
+            },
+            "involvedObject": {
+              "kind": "Pod",
+              "name": "chaos-app-7d9f8b6c5d-x2k9q"
+            }
+          },
+          {
+            "type": "Normal",
+            "reason": "Killing",
+            "message": "Stopping container app",
+            "count": 3,
+            "lastTimestamp": "2026-10-26T10:01:00Z",
+            "source": {
+              "component": "kubelet"
+            },
+            "involvedObject": {
+              "kind": "Pod",
+              "name": "chaos-app-7d9f8b6c5d-x2k9q"
+            }
+          }
+        ]
+      }
+    },
+    "events:chaos-app-7d9f8b6c5d-m4t7z": {
+      "statusCode": 200,
+      "body": {
+        "items": []
+      }
+    },
+    "logs:chaos-app-7d9f8b6c5d-x2k9q": {
+      "statusCode": 200,
+      "body": "{\"level\":\"info\",\"msg\":\"leak start\",\"mb\":10}\nconnecting with password=hunter2-super-secret to db\nAuthorization: Bearer abcdefghijklmnop1234567890\n{\"level\":\"info\",\"msg\":\"leaked\",\"total_mb\":60}\n"
+    },
+    "logs-previous:chaos-app-7d9f8b6c5d-x2k9q": {
+      "statusCode": 400,
+      "body": {
+        "kind": "Status",
+        "message": "previous terminated container \"app\" in pod not found"
+      }
+    },
+    "logs:chaos-app-7d9f8b6c5d-m4t7z": {
+      "statusCode": 404,
+      "body": {
+        "message": "pod not found"
+      }
+    },
+    "logs-previous:chaos-app-7d9f8b6c5d-m4t7z": {
+      "statusCode": 404,
+      "body": {
+        "message": "pod not found"
+      }
+    },
+    "namespace-pods": {
+      "statusCode": 200,
+      "body": {
+        "items": [
+          {
+            "metadata": {
+              "name": "chaos-app-7d9f8b6c5d-x2k9q",
+              "namespace": "workloads",
+              "ownerReferences": [
+                {
+                  "kind": "ReplicaSet",
+                  "name": "chaos-app-7d9f8b6c5d",
+                  "controller": true
+                }
+              ]
+            },
+            "spec": {
+              "nodeName": "kube-resolve-worker",
+              "containers": [
+                {
+                  "name": "app",
+                  "image": "kube-resolve/chaos-app:1.0.0",
+                  "resources": {
+                    "limits": {
+                      "memory": "64Mi"
+                    },
+                    "requests": {
+                      "memory": "32Mi"
+                    }
+                  },
+                  "env": [
+                    {
+                      "name": "DB_PASSWORD",
+                      "value": "hunter2-super-secret"
+                    }
+                  ]
+                }
+              ]
+            },
+            "status": {
+              "phase": "Running",
+              "containerStatuses": [
+                {
+                  "name": "app",
+                  "ready": false,
+                  "restartCount": 6,
+                  "state": {
+                    "waiting": {
+                      "reason": "CrashLoopBackOff"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "deployment": {
+      "statusCode": 200,
+      "body": {
+        "metadata": {
+          "name": "chaos-app",
+          "generation": 3
+        },
+        "spec": {
+          "replicas": 2,
+          "strategy": {
+            "type": "RollingUpdate"
+          },
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "image": "kube-resolve/chaos-app:1.0.0"
+                }
+              ]
+            }
+          }
+        },
+        "status": {
+          "observedGeneration": 3,
+          "updatedReplicas": 2,
+          "readyReplicas": 1,
+          "availableReplicas": 1,
+          "unavailableReplicas": 1,
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "False",
+              "reason": "MinimumReplicasUnavailable"
+            }
+          ]
+        }
+      }
+    },
+    "replicasets": {
+      "statusCode": 200,
+      "body": {
+        "items": [
+          {
+            "metadata": {
+              "name": "chaos-app-7d9f8b6c5d",
+              "creationTimestamp": "2026-10-25T08:00:00Z",
+              "annotations": {
+                "deployment.kubernetes.io/revision": "1"
+              },
+              "ownerReferences": [
+                {
+                  "kind": "Deployment",
+                  "name": "chaos-app"
+                }
+              ]
+            },
+            "spec": {
+              "replicas": 2,
+              "template": {
+                "spec": {
+                  "containers": [
+                    {
+                      "image": "kube-resolve/chaos-app:1.0.0"
+                    }
+                  ]
+                }
+              }
+            },
+            "status": {
+              "readyReplicas": 1
+            }
+          }
+        ]
+      }
+    },
+    "prom:restarts": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "vector",
+          "result": [
+            {
+              "metric": {},
+              "value": [
+                1792,
+                "6.2"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "prom:last-terminated": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "vector",
+          "result": [
+            {
+              "metric": {
+                "pod": "chaos-app-7d9f8b6c5d-x2k9q",
+                "container": "app",
+                "reason": "OOMKilled"
+              },
+              "value": [
+                1792,
+                "1"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "prom:waiting": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "vector",
+          "result": [
+            {
+              "metric": {
+                "pod": "chaos-app-7d9f8b6c5d-x2k9q",
+                "container": "app",
+                "reason": "CrashLoopBackOff"
+              },
+              "value": [
+                1792,
+                "1"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "prom:memory-used": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "vector",
+          "result": [
+            {
+              "metric": {
+                "pod": "chaos-app-7d9f8b6c5d-x2k9q"
+              },
+              "value": [
+                1792,
+                "66000000"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "prom:memory-limit": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "vector",
+          "result": [
+            {
+              "metric": {
+                "pod": "chaos-app-7d9f8b6c5d-x2k9q"
+              },
+              "value": [
+                1792,
+                "67108864"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "loki:app-logs": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "streams",
+          "result": [
+            {
+              "stream": {
+                "pod": "chaos-app-7d9f8b6c5d-x2k9q"
+              },
+              "values": [
+                [
+                  "1792000000000000000",
+                  "{\"msg\":\"leaked\",\"total_mb\":50}"
+                ],
+                [
+                  "1792000001000000000",
+                  "token=abc123secretvalue in config"
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "prom:alerts-firing": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "vector",
+          "result": [
+            {
+              "metric": {
+                "alertname": "KRPodCrashLooping",
+                "namespace": "workloads"
+              },
+              "value": [
+                1792,
+                "1"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

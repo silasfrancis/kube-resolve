@@ -1,0 +1,170 @@
+{
+  "incident": {
+    "incident_id": 42,
+    "cluster": "kube-resolve",
+    "namespace": "workloads",
+    "workload": "deployment/chaos-app",
+    "alert_type": "ImagePullBackOff",
+    "severity": "warning",
+    "started_at": "2026-10-26T10:00:00.000Z",
+    "reopen_count": 0,
+    "pods": [
+      "chaos-app-5c6d7e8f9a-aaaaa"
+    ]
+  },
+  "responses": {
+    "pod:chaos-app-5c6d7e8f9a-aaaaa": {
+      "statusCode": 200,
+      "body": {
+        "metadata": {
+          "name": "chaos-app-5c6d7e8f9a-aaaaa",
+          "namespace": "workloads",
+          "ownerReferences": [
+            {
+              "kind": "ReplicaSet",
+              "name": "chaos-app-7d9f8b6c5d",
+              "controller": true
+            }
+          ]
+        },
+        "spec": {
+          "nodeName": "kube-resolve-worker",
+          "containers": [
+            {
+              "name": "app",
+              "image": "kube-resolve/chaos-app:1.0.0",
+              "resources": {
+                "limits": {
+                  "memory": "64Mi"
+                },
+                "requests": {
+                  "memory": "32Mi"
+                }
+              },
+              "env": [
+                {
+                  "name": "DB_PASSWORD",
+                  "value": "hunter2-super-secret"
+                }
+              ]
+            }
+          ]
+        },
+        "status": {
+          "phase": "Pending",
+          "conditions": [
+            {
+              "type": "Ready",
+              "status": "False"
+            }
+          ],
+          "containerStatuses": [
+            {
+              "name": "app",
+              "image": "kube-resolve/chaos-app:9.9.9",
+              "ready": false,
+              "restartCount": 0,
+              "state": {
+                "waiting": {
+                  "reason": "ImagePullBackOff",
+                  "message": "Back-off pulling image \"kube-resolve/chaos-app:9.9.9\""
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "events:chaos-app-5c6d7e8f9a-aaaaa": {
+      "statusCode": 200,
+      "body": {
+        "items": [
+          {
+            "type": "Warning",
+            "reason": "Failed",
+            "message": "Failed to pull image \"kube-resolve/chaos-app:9.9.9\": not found",
+            "count": 3,
+            "lastTimestamp": "2026-10-26T10:01:00Z",
+            "source": {
+              "component": "kubelet"
+            },
+            "involvedObject": {
+              "kind": "Pod",
+              "name": "chaos-app-7d9f8b6c5d-x2k9q"
+            }
+          },
+          {
+            "type": "Warning",
+            "reason": "BackOff",
+            "message": "Back-off pulling image",
+            "count": 3,
+            "lastTimestamp": "2026-10-26T10:01:00Z",
+            "source": {
+              "component": "kubelet"
+            },
+            "involvedObject": {
+              "kind": "Pod",
+              "name": "chaos-app-7d9f8b6c5d-x2k9q"
+            }
+          }
+        ]
+      }
+    },
+    "namespace-pods": {
+      "statusCode": 200,
+      "body": {
+        "items": []
+      }
+    },
+    "prom:restarts": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "vector",
+          "result": []
+        }
+      }
+    },
+    "prom:last-terminated": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "vector",
+          "result": []
+        }
+      }
+    },
+    "prom:waiting": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "vector",
+          "result": []
+        }
+      }
+    },
+    "loki:app-logs": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "streams",
+          "result": []
+        }
+      }
+    },
+    "prom:alerts-firing": {
+      "statusCode": 200,
+      "body": {
+        "status": "success",
+        "data": {
+          "resultType": "vector",
+          "result": []
+        }
+      }
+    }
+  }
+}
