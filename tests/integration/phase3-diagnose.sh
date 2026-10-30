@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Phase 3: 02 orchestrator moves the incident to investigating, 03 diagnose-crashloop collects evidence,
-# 06 notify updates the message. Needs n8n + Postgres with workflows 01, 02, 03 diagnose-crashloop and 06 ACTIVE.
+# Phase 3: 02 orchestrator moves the incident to investigating, 03 diagnose collects evidence,
+# 06 notify updates the message. Needs n8n + Postgres with workflows 01, 02, 03 diagnose and 06 ACTIVE.
 # Does NOT need the kr-test pods: the namespace kr-test does not exist (or n8n-diagnose cannot read it), so the
 # Kubernetes requests fail and the evidence is partial. That is the point: the pipeline must still finish, store
 # what it has, and say that it is partial. Scenarios with a real failing pod belong to chaos/ (Phase 9).

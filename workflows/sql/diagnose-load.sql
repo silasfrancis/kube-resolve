@@ -1,4 +1,4 @@
--- 03 diagnose-*, node "Load incident". One parameter: the incident id (see workflows/specs/03-diagnose.md).
+-- 03 diagnose, node "Load incident". One parameter: the incident id (see workflows/specs/03-diagnose.md).
 -- One row: the incident plus the pods named by its latest firing alert (a JSON array of pod names).
 SELECT i.id AS incident_id, i.cluster, i.namespace, i.workload, i.alert_type, i.severity,
        i.started_at, i.reopen_count,

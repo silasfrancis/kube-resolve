@@ -2,7 +2,7 @@
 // Input : the incident row from the Postgres "Load incident" node, plus message_type from the workflow trigger.
 // Output: channel, text (fallback), blocks_json (a string for the Slack node's Blocks field), update (bool).
 // Builds the Slack message (use it with sql/notify-load.sql). Includes an "Evidence" section built from
-// the deterministic hints that 03 diagnose-* stored. The AI section stays a placeholder until Phase 6.
+// the deterministic hints that 03 diagnose stored. The AI section stays a placeholder until Phase 6.
 // Approval and result messages are added in Phases 4-5.
 const SLACK_CHANNEL_ID = 'C0000000000';        // REPLACE with the channel ID (not the name); later from workflow 13
 const GRAFANA_URL = 'http://localhost:3000';   // REPLACE; reach Grafana by port-forward unless you expose it

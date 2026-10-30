@@ -1,17 +1,19 @@
-# Workflows `03 diagnose-*` (Phase 3)
+# Workflow `03 diagnose` (Phase 3)
 
-Four sub-workflows with the **same nodes and the same two Code snippets**. Build `03 diagnose-crashloop` first, test it,
-then duplicate it three times in the n8n editor and rename. The alert type inside the incident decides what is
-collected, so the copies differ only in name and in which alert types the orchestrator sends them.
+One workflow for every alert type. Its only input is `incident_id`; it loads the incident itself, and the alert type in
+that row decides what is collected (the planner snippet branches on it). The orchestrator therefore does not need to
+pass a type or route by type.
 
-| Workflow | Alert types sent to it |
+| Alert type | What happens |
 |---|---|
-| `03 diagnose-crashloop` | `CrashLoopBackOff`, `ImagePullBackOff`, `OOMKilled` |
-| `03 diagnose-pending` | `PodPending` |
-| `03 diagnose-rollout` | `DeploymentUnavailable` |
-| `03 diagnose-pvc` | `PVCPending` |
+| `CrashLoopBackOff`, `ImagePullBackOff`, `OOMKilled` | pod-centric evidence (pods, events, logs, workload, metrics, Loki) |
+| `PodPending` | pod-centric evidence plus the nodes |
+| `DeploymentUnavailable` | deployment, replica sets, events, pods, metrics, Loki |
+| `PVCPending` | the PVC, its events, the namespace pods, metrics |
+| anything else (node alerts until Phase 8) | the planner throws "no diagnose plan for alert type ...". The orchestrator's `Diagnose` node is set to continue on error, so the incident still gets its alert message |
 
-Node diagnosis (`03 diagnose-node`) comes in Phase 8. A node alert has no diagnoser yet, so the orchestrator skips it.
+When one type later needs different steps (the node diagnoser in Phase 8), add a Switch right after `Load incident` in this
+workflow: the shared path stays as it is and the new type gets its own branch. The orchestrator does not change.
 
 ## Nodes (exact names; the snippets look them up)
 
@@ -36,8 +38,7 @@ return [{ json: { ok: true, data: { incident_id: b.incident_id, evidence_ids: $i
   likely_category: b.likely_category, hint_codes: b.hints.map((h) => h.code), partial: b.partial }, error: null } }];
 ```
 
-The plan in the architecture doc shows parallel HTTP nodes. This layout reaches the same result with one HTTP node per
-credential: the planner emits one item per request, the node runs them in batches of 6, and `Build evidence` pairs each
+The architecture plan shows one sub-workflow per alert type and parallel HTTP nodes. This design uses a single workflow because the nodes and code would be identical in every copy, and one HTTP node per credential. The planner emits one item per request, the node runs them in batches of 6, and `Build evidence` pairs each
 response with its request again.
 
 ## What is collected, by alert type

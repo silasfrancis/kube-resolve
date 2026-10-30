@@ -1,5 +1,5 @@
 // Code node "Build evidence"  |  Mode: Run Once for All Items  |  Language: JavaScript
-// Used by every 03 diagnose-* workflow. Sits after "Merge" (append of "K8s requests" and "Metrics requests").
+// Used by 03 diagnose. Sits after "Merge" (append of "K8s requests" and "Metrics requests").
 // Input : one item per response from the two HTTP nodes (Never Error ON, Include Response Headers and Status ON,
 //         On Error = Continue (regular output)). The request that produced each response is found with
 //         $('Plan requests').itemMatching(index).

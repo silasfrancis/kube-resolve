@@ -1,5 +1,5 @@
 // Code node "Plan requests"  |  Mode: Run Once for All Items  |  Language: JavaScript
-// Used by every 03 diagnose-* workflow (same snippet; the alert type decides what is planned).
+// Used by 03 diagnose (one workflow for every alert type: the alert type in the incident decides what is planned).
 // Input : one item from the Postgres node "Load incident" (workflows/sql/diagnose-load.sql).
 // Output: one item per read-only request: { key, kind, ref, target, source, url, expects }.
 //   target 'k8s'     -> HTTP node "K8s requests"     (credential k8s-diagnose)
