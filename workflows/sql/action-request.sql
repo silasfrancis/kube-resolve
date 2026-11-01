@@ -1,0 +1,68 @@
+-- 08 remediate-*, node "Request action". Four parameters: incident id, action type, params (JSON string),
+-- requested_by ('policy' or an approver).
+-- The guards run here, in the database, so a bug in a workflow cannot skip them and two calls cannot both pass:
+--   kill switch, incident still open (investigating or analyzed), action enabled, cooldown, maximum attempts.
+-- The incident row is the gate: only one caller can move it to 'remediating'.
+-- Dry-run actions are recorded but do not count toward cooldown or attempts and do not change the incident status.
+-- Returns one row: action_id, status ('executing' or 'skipped'), skipped_reason, dry_run, namespace, workload.
+WITH c AS (
+  SELECT i.id, i.cluster, i.namespace, i.workload, i.status, i.attempt_count,
+         coalesce((SELECT (value->>'enabled')::boolean FROM policy_config WHERE key = 'kill_switch'), false) AS killed,
+         coalesce((SELECT (value->>'enabled')::boolean FROM policy_config WHERE key = 'dry_run'), true) AS dry,
+         (SELECT value->($2::text) FROM policy_config WHERE key = 'actions') AS act
+  FROM incidents i
+  WHERE i.id = $1
+),
+cd AS (
+  SELECT count(*) AS n
+  FROM actions a, c
+  WHERE a.cluster = c.cluster AND a.namespace = c.namespace AND a.workload = c.workload
+    AND a.action_type = $2 AND NOT a.dry_run AND a.status IN ('executing', 'succeeded', 'failed')
+    AND a.requested_at > now() - make_interval(mins => coalesce((c.act->>'cooldown_minutes')::int, 0))
+),
+pre AS (
+  SELECT c.*,
+    CASE
+      WHEN c.killed THEN 'kill_switch'
+      WHEN c.status NOT IN ('investigating', 'analyzed') THEN 'incident_not_open'
+      WHEN c.act IS NULL OR coalesce((c.act->>'enabled')::boolean, false) IS NOT TRUE THEN 'action_disabled'
+      WHEN (SELECT n FROM cd) > 0 THEN 'cooldown'
+      WHEN NOT c.dry AND c.attempt_count >= coalesce((c.act->>'max_attempts')::int, 1) THEN 'max_attempts'
+    END AS reason
+  FROM c
+),
+gate AS (
+  UPDATE incidents i
+  SET status = 'remediating', attempt_count = i.attempt_count + 1, last_action_at = now()
+  FROM pre
+  WHERE i.id = pre.id AND pre.reason IS NULL AND NOT pre.dry AND i.status IN ('investigating', 'analyzed')
+  RETURNING i.id
+),
+fin AS (
+  SELECT pre.*,
+         coalesce(pre.reason,
+                  CASE WHEN NOT pre.dry AND NOT EXISTS (SELECT 1 FROM gate) THEN 'incident_not_open' END) AS final_reason
+  FROM pre
+),
+ins AS (
+  INSERT INTO actions (incident_id, cluster, namespace, workload, action_type, params, requested_by,
+                       dry_run, status, skipped_reason, started_at)
+  SELECT f.id, f.cluster, f.namespace, f.workload, $2, $3::jsonb, $4, f.dry,
+         CASE WHEN f.final_reason IS NULL THEN 'executing' ELSE 'skipped' END,
+         f.final_reason,
+         CASE WHEN f.final_reason IS NULL THEN now() END
+  FROM fin f
+  RETURNING id, status, skipped_reason, dry_run, namespace, workload, incident_id
+),
+ev AS (
+  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)
+  SELECT ins.incident_id, 'action', 'system', '08-remediate',
+         (SELECT status FROM c),
+         CASE WHEN ins.status = 'executing' AND NOT ins.dry_run THEN 'remediating' ELSE (SELECT status FROM c) END,
+         jsonb_build_object('action_id', ins.id, 'action_type', $2, 'status', ins.status,
+                            'skipped_reason', ins.skipped_reason, 'dry_run', ins.dry_run)
+  FROM ins
+  RETURNING incident_id
+)
+SELECT ins.id AS action_id, ins.status, ins.skipped_reason, ins.dry_run, ins.namespace, ins.workload
+FROM ins;

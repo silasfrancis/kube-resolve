@@ -11,7 +11,9 @@ source "$KR_ROOT/tests/lib/n8n.sh"
 require_n8n || exit 2
 
 NS="$TEST_NS"
-STATUS="SELECT status FROM incidents WHERE namespace='$NS' ORDER BY id DESC LIMIT 1"
+# From Phase 4 on, 05 policy moves the incident from investigating to analyzed once it has decided. For the Phase 3
+# checks both mean "being worked on", so they are reported as the same state.
+STATUS="SELECT CASE WHEN status IN ('investigating','analyzed') THEN 'investigating' ELSE status END FROM incidents WHERE namespace='$NS' ORDER BY id DESC LIMIT 1"
 HINTS="SELECT count(*) FROM evidence ev JOIN incidents i ON i.id = ev.incident_id WHERE i.namespace='$NS' AND ev.kind = 'hints'"
 OUTCOMES="SELECT count(*) FROM incident_events e JOIN incidents i ON i.id = e.incident_id WHERE i.namespace='$NS' AND e.event_type = 'outcome' AND e.detail->>'step' = 'diagnose'"
 DETAIL() { echo "SELECT e.detail->>'$1' FROM incident_events e JOIN incidents i ON i.id = e.incident_id WHERE i.namespace='$NS' AND e.event_type = 'outcome' AND e.detail->>'step' = 'diagnose' ORDER BY e.id DESC LIMIT 1"; }

@@ -1,0 +1,42 @@
+# unknown top-level key
+dry_run:
+  enabled: true
+kill_switch:
+  enabled: false
+  reason: ''
+allowed_workloads:
+- cluster: kube-resolve
+  namespace: workloads
+  workload: deployment/chaos-app
+actions:
+  restart:
+    enabled: true
+    mode: auto
+    cooldown_minutes: 15
+    max_attempts: 2
+    blocked_categories:
+    - config
+    - deployment
+    - resource
+    - storage
+    - scheduling
+alert_actions:
+  CrashLoopBackOff: restart
+  ImagePullBackOff: none
+  OOMKilled: none
+  PodPending: none
+  DeploymentUnavailable: none
+  PVCPending: none
+verify:
+  deadline_minutes: 5
+  poll_seconds: 30
+approvals:
+  expiry_minutes: 30
+  approvers: []
+never_automate:
+- delete_pvc
+- force_delete_stateful_workload
+- drain_node
+- change_security_policy
+surprise:
+  a: 1

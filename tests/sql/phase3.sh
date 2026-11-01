@@ -92,11 +92,11 @@ out=$(run evidence-insert.sql "bigint, text, text" "999999999, '$(q "$ROWS")', '
 
 section "notify-load.sql"
 row=$(run notify-load.sql bigint "$ID")
-[[ $row == *'oom_killed'*"|3|summary for p3c" ]] && pass "returns the newest hints payload and the evidence count" || fail "hints payload and count" "$row"
+[[ $row == *'oom_killed'*"|3|||summary for p3c" ]] && pass "returns the newest hints payload and the evidence count" || fail "hints payload and count" "$row"
 fire p3d '["pod-a"]' >/dev/null
 ID2=$(idof p3d)
 row=$(run notify-load.sql bigint "$ID2")
-[[ $row == *"||0|summary for p3d" ]] && pass "no evidence: hints empty, count 0" || fail "no evidence" "$row"
+[[ $row == *"||0|||summary for p3d" ]] && pass "no evidence: hints empty, count 0" || fail "no evidence" "$row"
 NEWER='[{"source":"other","kind":"hints","payload":{"likely_category":"config","hints":[{"code":"newer_hint"}]}}]'
 run evidence-insert.sql "bigint, text, text" "$ID, '$(q "$NEWER")', '{}'" >/dev/null
 row=$(run notify-load.sql bigint "$ID")

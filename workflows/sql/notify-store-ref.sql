@@ -1,7 +1,6 @@
--- 06 notify, "Store Slack ref" (after a NEW message is posted). Query Parameters:
---   {{ [$('Build Slack message').item.json.incident_id, <channel>, <ts>, 'alert'] }}
--- <channel> and <ts> come from the Slack node's output; check the field names on the first run
--- (probably $json.channel and $json.ts, or $json.message.ts).
+-- 06 notify, node "Store Slack ref" (after a NEW message is posted). Four parameters, in this order: the incident id,
+-- the channel ID and the message timestamp from the Slack node's output, and the message type ('alert').
+-- Paste from the first line of SQL below: n8n evaluates every double-brace expression it finds, even in comments.
 WITH s AS (
   UPDATE incidents SET slack_channel = $2::text, slack_message_ts = $3::text
   WHERE id = $1::bigint

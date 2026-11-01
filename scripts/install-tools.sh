@@ -21,7 +21,7 @@ esac
 install_base() {
   log "Base packages"
   as_root apt-get update -y
-  as_root apt-get install -y jq git curl openssl netcat-openbsd make rsync ca-certificates gnupg
+  as_root apt-get install -y jq git curl openssl netcat-openbsd make rsync ca-certificates gnupg python3-yaml
 }
 
 install_cloudflared() {

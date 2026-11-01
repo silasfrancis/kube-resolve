@@ -1,0 +1,41 @@
+// Code node "Init loop"  |  Mode: Run Once for All Items  |  Language: JavaScript
+// Workflow 09 verify, once before the Wait loop.
+// Input : the Postgres node "Load verify context" (sql/verify-load.sql) and the policy from workflow 13 config, node "Config".
+// Output: one item with everything the loop needs: the three request URLs, the deadline and the before-state.
+//   The deadline counts from when the action finished, so a slow restart does not eat into the check window.
+const PROM = 'http://kube-resolve-control-plane:30090';
+const K8S = 'https://kube-resolve-control-plane:6443';
+const NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
+const WINDOW_MIN = 3;    // "no restarts in the last 3 minutes" counts as stable
+
+const row = $input.first().json;
+const cfg = $('Config').first().json.data.policy;
+const verify = cfg.verify || {};
+const [kind, name] = String(row.workload).split('/');
+if (kind !== 'deployment' || !NAME.test(name || '') || !NAME.test(row.namespace || '')) {
+  throw new Error('cannot verify: not a valid deployment: ' + row.namespace + '/' + row.workload);
+}
+let result = row.result;
+if (typeof result === 'string') { try { result = JSON.parse(result); } catch (e) { result = {}; } }
+result = result || {};
+
+const finished = Date.parse(row.finished_at) || Date.now();
+const sel = `namespace="${row.namespace}",pod=~"${name}-.+"`;
+const q = (expr) => `${PROM}/api/v1/query?query=${encodeURIComponent(expr)}`;
+return [{
+  json: {
+    incident_id: row.incident_id,
+    action_id: row.action_id,
+    namespace: row.namespace,
+    name,
+    alert_type: row.alert_type,
+    started_at: new Date(finished).toISOString(),
+    deadline_at: new Date(finished + Number(verify.deadline_minutes || 5) * 60000).toISOString(),
+    poll_seconds: Number(verify.poll_seconds || 30),
+    restarted_at: result.restarted_at || null,
+    baseline: result.baseline || null,
+    deployment_url: `${K8S}/apis/apps/v1/namespaces/${row.namespace}/deployments/${name}`,
+    alerts_url: q(`ALERTS{alertname=~"KR.*",alert_type="${row.alert_type}",alertstate="firing",${sel}}`),
+    restarts_url: q(`sum(increase(kube_pod_container_status_restarts_total{${sel}}[${WINDOW_MIN}m]))`),
+  },
+}];

@@ -6,7 +6,7 @@ Exported workflow JSON goes in `workflows/exports/` once the workflows are finis
 | Folder | What |
 |---|---|
 | `specs/` | Node-by-node build specs: `01-ingest.md`, `02-orchestrator-and-06-notify.md` |
-| `code/` | Code-node snippets, pasted as they are (`1-validate-split.js` ... `7-diagnose-evidence.js`) |
+| `code/` | Code-node snippets, pasted as they are (`1-validate-split.js` ... `12-verify-evaluate.js`) |
 | `sql/` | Queries for the Postgres nodes |
 
 Every snippet and query is covered by `tests/` (see `tests/README.md`). Change one here and run `tests/run.sh unit`

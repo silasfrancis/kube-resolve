@@ -26,7 +26,7 @@ Behaviour:
 - The incident goes `new` to `investigating` exactly once. A second start for the same incident, an incident that was
   resolved in the meantime, or an unknown id returns `started = false` and the orchestrator stops (`Skipped`).
 - A reopened incident has status `new` again, so it is investigated again.
-- The status stays `investigating` after diagnose. `analyzed`, `awaiting_approval` and `remediating` come with Phases 4 to 6.
+- The status stays `investigating` after diagnose until `05 policy` records its decision (`analyzed`). From there Phase 4 takes over: the nodes `Decide`, `Which decision?`, `Remediate restart`, `Escalate` and `Notify result` are listed in `04-policy-remediate-verify.md` (section "02 orchestrator additions"). `awaiting_approval` comes with Phase 5, the AI with Phase 6.
 - Alert types without a diagnoser (node alerts until Phase 8) get the alert message; `03 diagnose` fails for them with "no diagnose plan", the error is ignored, and the message stays at "Investigating...".
 
 ## `06 notify`

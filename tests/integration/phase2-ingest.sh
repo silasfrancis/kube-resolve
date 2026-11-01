@@ -12,9 +12,9 @@ OPEN="SELECT count(*) FROM incidents WHERE namespace='$NS' AND status <> 'resolv
 ALL="SELECT count(*) FROM incidents WHERE namespace='$NS'"
 EVENTS="SELECT count(*) FROM incident_events e JOIN incidents i ON i.id = e.incident_id WHERE i.namespace='$NS' AND e.event_type = 'alert_update'"
 FIELD() { echo "SELECT $1 FROM incidents WHERE namespace='$NS' ORDER BY id DESC LIMIT 1"; }
-# From Phase 3 on, 02 orchestrator moves a new incident to 'investigating' straight away, so "open and not yet acted on"
-# is either state. Both mean the same thing for the ingest checks below.
-OPEN_STATE() { echo "SELECT CASE WHEN status IN ('new','investigating') THEN 'open' ELSE status END FROM incidents WHERE namespace='$NS' ORDER BY id DESC LIMIT 1"; }
+# From Phase 3 on, 02 orchestrator moves a new incident to 'investigating' straight away, and from Phase 4 on
+# 05 policy moves it to 'analyzed', so "open and not yet acted on" is any of these states. Both mean the same thing for the ingest checks below.
+OPEN_STATE() { echo "SELECT CASE WHEN status IN ('new','investigating','analyzed') THEN 'open' ELSE status END FROM incidents WHERE namespace='$NS' ORDER BY id DESC LIMIT 1"; }
 
 section "Phase 2: ingest"
 reset_test_data
