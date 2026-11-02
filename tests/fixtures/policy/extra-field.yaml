@@ -7,7 +7,8 @@ kill_switch:
 allowed_workloads:
 - cluster: kube-resolve
   namespace: workloads
-  workload: deployment/chaos-app
+  workloads:
+  - deployment/chaos-app
   everything: true
 actions:
   restart:

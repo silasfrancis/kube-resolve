@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kube-resolve policy",
+  "description": "Schema of policies/kube-resolve/policy.yaml. scripts/policy.py validates the file against it and loads each top-level key as one policy_config row. Keywords starting with x- are read by scripts/policy.py: x-seed-keep-existing lists keys that are only inserted when missing (an operator may have changed them), x-references checks that the values of one mapping are keys of another, x-errors gives a readable message for a keyword that failed.",
+  "type": "object",
+  "x-seed-keep-existing": ["kill_switch"],
+  "x-references": [
+    { "from": "alert_actions", "values_in_keys_of": "actions", "except": ["none"] }
+  ],
+  "required": ["dry_run", "kill_switch", "allowed_workloads", "actions", "alert_actions", "verify", "approvals", "never_automate"],
+  "additionalProperties": false,
+  "properties": {
+    "dry_run": {
+      "type": "object",
+      "required": ["enabled"],
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "kill_switch": {
+      "type": "object",
+      "required": ["enabled"],
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" }, "reason": { "type": "string" } }
+    },
+    "allowed_workloads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["cluster", "namespace", "workloads"],
+        "additionalProperties": false,
+        "not": { "required": ["workload"] },
+        "x-errors": { "not": "`workload` was renamed to `workloads` and is now a list" },
+        "properties": {
+          "cluster": { "type": "string", "minLength": 1 },
+          "namespace": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+            "x-errors": { "pattern": "must be a plain namespace name: patterns are not allowed here" }
+          },
+          "workloads": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^deployment/(?!.*\\*\\*)(?=(?:\\**[a-z0-9-]){3})[a-z0-9*-]+$",
+              "x-errors": { "pattern": "must be deployment/<name>: lowercase letters, digits, dashes and * only, at least 3 literal characters, no ** (stateless Deployments only)" }
+            }
+          }
+        }
+      }
+    },
+    "actions": {
+      "type": "object",
+      "propertyNames": {
+        "enum": ["restart", "scale", "rollback", "diagnostic_job"],
+        "x-errors": { "enum": "only restart, scale, rollback and diagnostic_job can ever be automated" }
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["enabled", "mode", "cooldown_minutes", "max_attempts"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "mode": { "enum": ["auto", "approval", "notify_only"] },
+          "cooldown_minutes": { "type": "integer", "minimum": 0 },
+          "max_attempts": { "type": "integer", "minimum": 1 },
+          "blocked_categories": {
+            "type": "array",
+            "items": { "enum": ["app_error", "config", "scheduling", "storage", "resource", "deployment", "unknown"] }
+          }
+        }
+      }
+    },
+    "alert_actions": {
+      "type": "object",
+      "propertyNames": {
+        "enum": ["CrashLoopBackOff", "ImagePullBackOff", "OOMKilled", "PodPending", "DeploymentUnavailable", "PVCPending", "NodeNotReady", "NodePressure"],
+        "x-errors": { "enum": "unknown alert type" }
+      },
+      "additionalProperties": { "enum": ["none", "restart", "scale", "rollback", "diagnostic_job"] }
+    },
+    "verify": {
+      "type": "object",
+      "required": ["deadline_minutes", "poll_seconds"],
+      "additionalProperties": false,
+      "properties": {
+        "deadline_minutes": { "type": "integer", "minimum": 1 },
+        "poll_seconds": { "type": "integer", "minimum": 5 }
+      }
+    },
+    "approvals": {
+      "type": "object",
+      "required": ["expiry_minutes", "approvers"],
+      "additionalProperties": false,
+      "properties": {
+        "expiry_minutes": { "type": "integer", "minimum": 1 },
+        "approvers": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "never_automate": { "type": "array", "items": { "type": "string" } }
+  }
+}

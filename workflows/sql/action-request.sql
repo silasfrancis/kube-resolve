@@ -1,15 +1,27 @@
 -- 08 remediate-*, node "Request action". Four parameters: incident id, action type, params (JSON string),
 -- requested_by ('policy' or an approver).
 -- The guards run here, in the database, so a bug in a workflow cannot skip them and two calls cannot both pass:
---   kill switch, incident still open (investigating or analyzed), action enabled, cooldown, maximum attempts.
+--   kill switch, incident still open (investigating or analyzed), action enabled, workload allowlisted, cooldown,
+--   maximum attempts. The allowlist is checked here as well as in 05 policy, so no caller can reach a workload that
+--   policy.yaml does not name (a pattern may contain *, which matches letters, digits and dashes).
 -- The incident row is the gate: only one caller can move it to 'remediating'.
+-- Policy is read for this application only (policy_config.app = 'kube-resolve').
 -- Dry-run actions are recorded but do not count toward cooldown or attempts and do not change the incident status.
 -- Returns one row: action_id, status ('executing' or 'skipped'), skipped_reason, dry_run, namespace, workload.
 WITH c AS (
   SELECT i.id, i.cluster, i.namespace, i.workload, i.status, i.attempt_count,
-         coalesce((SELECT (value->>'enabled')::boolean FROM policy_config WHERE key = 'kill_switch'), false) AS killed,
-         coalesce((SELECT (value->>'enabled')::boolean FROM policy_config WHERE key = 'dry_run'), true) AS dry,
-         (SELECT value->($2::text) FROM policy_config WHERE key = 'actions') AS act
+         coalesce((SELECT (value->>'enabled')::boolean FROM policy_config WHERE app = 'kube-resolve' AND key = 'kill_switch'), false) AS killed,
+         coalesce((SELECT (value->>'enabled')::boolean FROM policy_config WHERE app = 'kube-resolve' AND key = 'dry_run'), true) AS dry,
+         (SELECT value->($2::text) FROM policy_config WHERE app = 'kube-resolve' AND key = 'actions') AS act,
+         EXISTS (
+           SELECT 1
+           FROM policy_config pc,
+                jsonb_array_elements(CASE WHEN jsonb_typeof(pc.value) = 'array' THEN pc.value ELSE '[]'::jsonb END) AS e,
+                jsonb_array_elements_text(CASE WHEN jsonb_typeof(e->'workloads') = 'array' THEN e->'workloads' ELSE '[]'::jsonb END) AS pat
+           WHERE pc.app = 'kube-resolve' AND pc.key = 'allowed_workloads'
+             AND e->>'cluster' = i.cluster AND e->>'namespace' = i.namespace
+             AND i.workload ~ ('^' || replace(regexp_replace(pat, '([^a-z0-9*/-])', '\\\1', 'g'), '*', '[a-z0-9-]*') || '$')
+         ) AS allowed
   FROM incidents i
   WHERE i.id = $1
 ),
@@ -26,6 +38,7 @@ pre AS (
       WHEN c.killed THEN 'kill_switch'
       WHEN c.status NOT IN ('investigating', 'analyzed') THEN 'incident_not_open'
       WHEN c.act IS NULL OR coalesce((c.act->>'enabled')::boolean, false) IS NOT TRUE THEN 'action_disabled'
+      WHEN NOT c.allowed THEN 'not_allowlisted'
       WHEN (SELECT n FROM cd) > 0 THEN 'cooldown'
       WHEN NOT c.dry AND c.attempt_count >= coalesce((c.act->>'max_attempts')::int, 1) THEN 'max_attempts'
     END AS reason

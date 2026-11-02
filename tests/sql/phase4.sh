@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Phase 4 SQL tests: config-load, policy-context, decision-record, action-request (the guards), action-finish,
-# verify-load, verify-finish, escalate, notify-load (decision and action), and the policy seed (scripts/policy.py sql).
+# verify-load, verify-finish, escalate, notify-load (decision and action), the policy seed (scripts/policy.py sql) and
+# the per-application scoping of policy_config.
 # Started by tests/sql/run.sh on a throwaway database. Statements run as a role with n8n_app's rights
 # (SELECT, INSERT, UPDATE; no DELETE). Needs python3 with PyYAML for the seed test.
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
@@ -30,11 +31,12 @@ JSON
 }
 idof()  { one "SELECT id FROM incidents WHERE fingerprint='$1' ORDER BY id DESC LIMIT 1"; }
 status() { one "SELECT status FROM incidents WHERE id=$1"; }
-setpol() { db "INSERT INTO policy_config (key, value) VALUES ('$1', '$2'::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;" >/dev/null; }
+setpol() { db "INSERT INTO policy_config (app, key, value) VALUES ('${POL_APP:-kube-resolve}', '$1', '$2'::jsonb) ON CONFLICT (app, key) DO UPDATE SET value = EXCLUDED.value;" >/dev/null; }
 policy_default() {
   setpol kill_switch '{"enabled": false, "reason": ""}'
   setpol dry_run '{"enabled": false}'
   setpol actions '{"restart": {"enabled": true, "mode": "auto", "cooldown_minutes": 15, "max_attempts": 2, "blocked_categories": []}}'
+  setpol allowed_workloads "[{\"cluster\": \"kube-resolve\", \"namespace\": \"$NS\", \"workloads\": [\"$WL\"]}]"
 }
 cleanup() { db "DELETE FROM incidents WHERE namespace='$NS';" >/dev/null; }
 
@@ -163,6 +165,47 @@ out=$(run action-request.sql 'bigint, text, text, text' "$ID7, 'delete_pvc', '{}
 [[ $out == *violates* || $out == *ERROR* ]] && pass "an action outside the allowlisted four is rejected" || fail "delete_pvc" "$out"
 expect "unknown incident returns no row"        "$(run action-request.sql 'bigint, text, text, text' "999999999, 'restart', '{}', 'policy'" | wc -l | trim)" "0"
 
+section "action-request.sql: the allowlist"
+policy_default
+try_allow() {   # try_allow <label> <expected reason or executing> <allowed_workloads json> [workload]
+  local label=$1 want=$2 pol=$3 wl=${4:-$WL}
+  setpol allowed_workloads "$pol"
+  db "UPDATE incidents SET workload='$wl' WHERE id=$IDAL;" >/dev/null
+  db "UPDATE incidents SET status='analyzed', attempt_count=0 WHERE id=$IDAL;" >/dev/null
+  db "DELETE FROM actions WHERE incident_id=$IDAL;" >/dev/null
+  local out; out=$(run action-request.sql 'bigint, text, text, text' "$IDAL, 'restart', '{}', 'policy'" 2>&1)
+  if [[ $want == executing ]]; then
+    [[ $out =~ \|executing\| ]] && pass "$label" || fail "$label" "$out"
+  else
+    [[ $out =~ \|skipped\|$want\| ]] && pass "$label" || fail "$label" "$out"
+    expect "  and the incident is untouched" "$(one "SELECT status || '/' || attempt_count FROM incidents WHERE id=$IDAL")" "analyzed/0"
+  fi
+}
+fire al1 >/dev/null; IDAL=$(idof al1)
+C="\"cluster\": \"kube-resolve\", \"namespace\": \"$NS\""
+try_allow "an exact name in the list is allowed"                      executing        "[{$C, \"workloads\": [\"deployment/other\", \"$WL\"]}]"
+try_allow "a list without this workload is refused"                   not_allowlisted  "[{$C, \"workloads\": [\"deployment/other\", \"deployment/app\"]}]"
+try_allow "a pattern with * matches"                                  executing        "[{$C, \"workloads\": [\"deployment/app*\"]}]"
+try_allow "a pattern in the middle matches"                           executing        "[{$C, \"workloads\": [\"deployment/a*4\"]}]"
+try_allow "a pattern is anchored: app-* does not match app4"          not_allowlisted  "[{$C, \"workloads\": [\"deployment/app-*\"]}]"
+try_allow "a pattern does not match a longer name's tail"             not_allowlisted  "[{$C, \"workloads\": [\"deployment/pp4*\"]}]"
+try_allow "another namespace entry does not help"                     not_allowlisted  "[{\"cluster\": \"kube-resolve\", \"namespace\": \"other\", \"workloads\": [\"$WL\"]}]"
+try_allow "another cluster entry does not help"                       not_allowlisted  "[{\"cluster\": \"other\", \"namespace\": \"$NS\", \"workloads\": [\"$WL\"]}]"
+try_allow "a namespace is never a pattern"                            not_allowlisted  "[{\"cluster\": \"kube-resolve\", \"namespace\": \"sqltest*\", \"workloads\": [\"$WL\"]}]"
+try_allow "a StatefulSet is not matched by a deployment pattern"      not_allowlisted  "[{$C, \"workloads\": [\"deployment/app*\"]}]" "statefulset/app4"
+try_allow "regex characters in a pattern are literal (dot)"           not_allowlisted  "[{$C, \"workloads\": [\"deployment/a.p4\"]}]"
+try_allow "regex characters in a pattern are literal (alternation)"   not_allowlisted  "[{$C, \"workloads\": [\"deployment/(app4|x)\"]}]"
+try_allow "an empty list allows nothing"                              not_allowlisted  "[{$C, \"workloads\": []}]"
+try_allow "the old shape (single workload field) allows nothing"      not_allowlisted  "[{$C, \"workload\": \"$WL\"}]"
+try_allow "workloads as a string allows nothing, and does not error"  not_allowlisted  "[{$C, \"workloads\": \"$WL\"}]"
+try_allow "an entry that is not an object allows nothing"             not_allowlisted  "[\"$WL\", 5]"
+try_allow "allowed_workloads that is not a list allows nothing"       not_allowlisted  "{\"workload\": \"$WL\"}"
+try_allow "an empty allowlist allows nothing"                         not_allowlisted  "[]"
+db "DELETE FROM policy_config WHERE app='kube-resolve' AND key='allowed_workloads';" >/dev/null
+out=$(run action-request.sql 'bigint, text, text, text' "$IDAL, 'restart', '{}', 'policy'" 2>&1)
+[[ $out =~ \|skipped\|not_allowlisted\| ]] && pass "no allowlist at all fails closed" || fail "no allowlist" "$out"
+policy_default
+
 section "action-request.sql: parallel callers"
 fire p1 >/dev/null; IDP=$(idof p1); db "UPDATE incidents SET status='analyzed' WHERE id=$IDP;" >/dev/null
 db "UPDATE actions SET requested_at = now() - interval '3 days' WHERE namespace='$NS';" >/dev/null
@@ -228,20 +271,71 @@ row=$(run notify-load.sql bigint "$IDN")
 
 section "policy seed (scripts/policy.py sql)"
 db "DELETE FROM policy_config;" >/dev/null
-SEED=$(python3 "$KR_ROOT/scripts/policy.py" sql "$KR_ROOT/policies/policy.yaml") || { fail "policy.py sql ran" "needs python3 and PyYAML"; SEED=""; }
+SEED=$(python3 "$KR_ROOT/scripts/policy.py" sql) || { fail "policy.py sql ran" "needs python3 and PyYAML"; SEED=""; }
 if [[ -n $SEED ]]; then
   printf '%s\n' "$SEED" | kr_psql >/dev/null 2>&1
-  expect "seed creates all 8 keys"              "$(one "SELECT count(*) FROM policy_config")" "8"
-  expect "seed value is the file's value"       "$(one "SELECT value->'restart'->>'cooldown_minutes' FROM policy_config WHERE key='actions'")" "15"
+  expect "seed creates all 8 keys"              "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "8"
+  expect "seed value is the file's value"       "$(one "SELECT value->'restart'->>'cooldown_minutes' FROM policy_config WHERE app='kube-resolve' AND key='actions'")" "15"
   printf '%s\n' "$SEED" | kr_psql >/dev/null 2>&1
-  expect "seeding twice keeps 8 keys"           "$(one "SELECT count(*) FROM policy_config")" "8"
+  expect "seeding twice keeps 8 keys"           "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "8"
   setpol actions '{"restart": {"cooldown_minutes": 999}}'
   setpol kill_switch '{"enabled": true, "reason": "operator"}'
   printf '%s\n' "$SEED" | kr_psql >/dev/null 2>&1
-  expect "re-seeding restores the file's policy" "$(one "SELECT value->'restart'->>'cooldown_minutes' FROM policy_config WHERE key='actions'")" "15"
-  expect "re-seeding never turns the kill switch off" "$(one "SELECT value->>'enabled' FROM policy_config WHERE key='kill_switch'")" "true"
-  expect "and keeps its reason"                 "$(one "SELECT value->>'reason' FROM policy_config WHERE key='kill_switch'")" "operator"
+  expect "re-seeding restores the file's policy" "$(one "SELECT value->'restart'->>'cooldown_minutes' FROM policy_config WHERE app='kube-resolve' AND key='actions'")" "15"
+  expect "re-seeding never turns the kill switch off" "$(one "SELECT value->>'enabled' FROM policy_config WHERE app='kube-resolve' AND key='kill_switch'")" "true"
+  expect "and keeps its reason"                 "$(one "SELECT value->>'reason' FROM policy_config WHERE app='kube-resolve' AND key='kill_switch'")" "operator"
 fi
+
+section "policy_config is scoped to an application"
+db "DELETE FROM policy_config;" >/dev/null
+policy_default
+DEMO="$KR_ROOT/tests/fixtures/policy-apps/demo"
+POL_APP=demo setpol kill_switch '{"enabled": true, "reason": "belongs to another app"}'
+POL_APP=demo setpol dry_run '{"enabled": true}'
+POL_APP=demo setpol allowed_workloads "[{\"cluster\": \"kube-resolve\", \"namespace\": \"$NS\", \"workloads\": [\"deployment/*\"]}]"
+POL_APP=demo setpol actions '{"restart": {"enabled": true, "mode": "auto", "cooldown_minutes": 0, "max_attempts": 99}}'
+out=$(run config-load.sql '' '')
+[[ $out == *'"restart"'* && $out != *'another app'* && $out != *'deployment/*'* ]] && pass "config-load returns only kube-resolve's rows" || fail "config-load scope" "$out"
+expect "both applications have their own kill_switch row" "$(one "SELECT count(*) FROM policy_config WHERE key='kill_switch'")" "2"
+expect "the same key twice for one app is an upsert"      "$(setpol kill_switch '{"enabled": false}'; one "SELECT count(*) FROM policy_config WHERE key='kill_switch'")" "2"
+out=$(db "INSERT INTO policy_config (app, key, value) VALUES ('Bad_App', 'k', '{}')" 2>&1)
+[[ $out == *violates* || $out == *ERROR* ]] && pass "an app name that is not lowercase-and-dashes is refused" || fail "app format" "$out"
+out=$(db "INSERT INTO policy_config (key, value) VALUES ('no_app', '{}')" 2>&1)
+[[ $out == *null* || $out == *ERROR* ]] && pass "a row without an app is refused" || fail "app required" "$out"
+fire sc1 >/dev/null; IDS=$(idof sc1); db "UPDATE incidents SET status='analyzed' WHERE id=$IDS;" >/dev/null
+setpol dry_run '{"enabled": false}'
+out=$(run action-request.sql 'bigint, text, text, text' "$IDS, 'restart', '{}', 'policy'")
+[[ $out =~ \|executing\|\|f\| ]] && pass "another app's kill switch and dry-run rows are ignored by the guards" || fail "guards ignore other apps" "$out"
+db "UPDATE incidents SET status='analyzed', attempt_count=0 WHERE id=$IDS;" >/dev/null; db "DELETE FROM actions WHERE incident_id=$IDS;" >/dev/null
+db "DELETE FROM policy_config WHERE app='kube-resolve' AND key='allowed_workloads';" >/dev/null
+out=$(run action-request.sql 'bigint, text, text, text' "$IDS, 'restart', '{}', 'policy'")
+[[ $out =~ \|skipped\|not_allowlisted\| ]] && pass "another app's allowlist does not allow this app's workload" || fail "allowlist is per app" "$out"
+db "DELETE FROM policy_config WHERE app='kube-resolve' AND key='actions';" >/dev/null
+out=$(run action-request.sql 'bigint, text, text, text' "$IDS, 'restart', '{}', 'policy'")
+[[ $out =~ \|skipped\|action_disabled\| ]] && pass "another app's enabled action does not enable it here" || fail "actions are per app" "$out"
+policy_default
+
+section "policy seed: two applications, stale headings, protected keys"
+db "DELETE FROM policy_config;" >/dev/null
+python3 "$KR_ROOT/scripts/policy.py" sql | kr_psql >/dev/null 2>&1
+python3 "$KR_ROOT/scripts/policy.py" sql --app demo --schema "$DEMO/schema.json" "$DEMO/policy.yaml" | kr_psql >/dev/null 2>&1
+expect "kube-resolve has 8 rows"                       "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "8"
+expect "demo has 4 rows"                               "$(one "SELECT count(*) FROM policy_config WHERE app='demo'")" "4"
+POL_APP=kube-resolve setpol stale_heading '{"gone": true}'
+POL_APP=demo setpol stale_heading '{"gone": true}'
+POL_APP=demo setpol pause '{"enabled": true}'
+POL_APP=kube-resolve setpol kill_switch '{"enabled": true, "reason": "operator"}'
+python3 "$KR_ROOT/scripts/policy.py" sql | kr_psql >/dev/null 2>&1
+expect "re-seeding kube-resolve removes its stale heading" "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve' AND key='stale_heading'")" "0"
+expect "and leaves the other application's stale row alone" "$(one "SELECT count(*) FROM policy_config WHERE app='demo' AND key='stale_heading'")" "1"
+expect "and keeps the kill switch an operator turned on"   "$(one "SELECT value->>'enabled' FROM policy_config WHERE app='kube-resolve' AND key='kill_switch'")" "true"
+expect "demo's own protected key is untouched too"         "$(one "SELECT value->>'enabled' FROM policy_config WHERE app='demo' AND key='pause'")" "true"
+python3 "$KR_ROOT/scripts/policy.py" sql --app demo --schema "$DEMO/schema.json" "$DEMO/policy.yaml" | kr_psql >/dev/null 2>&1
+expect "re-seeding demo removes demo's stale heading"      "$(one "SELECT count(*) FROM policy_config WHERE app='demo' AND key='stale_heading'")" "0"
+expect "demo's protected key is still kept (pause)"        "$(one "SELECT value->>'enabled' FROM policy_config WHERE app='demo' AND key='pause'")" "true"
+expect "kube-resolve still has 8 rows"                     "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "8"
+expect "the protected key is never deleted even if absent from the file's keys" "$(db "DELETE FROM policy_config WHERE app='demo' AND key='pause'" >/dev/null; python3 "$KR_ROOT/scripts/policy.py" sql --app demo --schema "$DEMO/schema.json" "$DEMO/policy.yaml" | kr_psql >/dev/null 2>&1; one "SELECT value->>'enabled' FROM policy_config WHERE app='demo' AND key='pause'")" "false"
+db "DELETE FROM policy_config;" >/dev/null
 
 cleanup
 db "DELETE FROM policy_config;" >/dev/null

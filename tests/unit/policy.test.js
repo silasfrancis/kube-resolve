@@ -12,7 +12,7 @@ const minsAgo = (m) => new Date(Date.parse(NOW) - m * 60000).toISOString();
 const basePolicy = () => ({
   dry_run: { enabled: true },
   kill_switch: { enabled: false, reason: '' },
-  allowed_workloads: [{ cluster: 'kube-resolve', namespace: 'workloads', workload: 'deployment/chaos-app' }],
+  allowed_workloads: [{ cluster: 'kube-resolve', namespace: 'workloads', workloads: ['deployment/chaos-app'] }],
   actions: { restart: { enabled: true, mode: 'auto', cooldown_minutes: 15, max_attempts: 2,
     blocked_categories: ['config', 'deployment', 'resource', 'storage', 'scheduling'] } },
   alert_actions: { CrashLoopBackOff: 'restart', ImagePullBackOff: 'none', OOMKilled: 'none' },
@@ -69,7 +69,7 @@ test('not in the allowlist: notify only', () => {
 });
 
 test('only Deployments: a StatefulSet is refused even if somebody put it in the allowlist', () => {
-  const r = decide((p) => { p.allowed_workloads.push({ cluster: 'kube-resolve', namespace: 'workloads', workload: 'statefulset/db' }); },
+  const r = decide((p) => { p.allowed_workloads[0].workloads.push('statefulset/db'); },
     (i) => { i.workload = 'statefulset/db'; });
   assert.equal(r.decision, 'notify_only');
   assert.ok(codes(r).includes('not_a_deployment'));
@@ -156,4 +156,37 @@ test('a missing policy section never crashes the workflow: it fails closed', () 
   const r = decide((p) => { delete p.allowed_workloads; delete p.kill_switch; });
   assert.equal(r.decision, 'notify_only');
   assert.ok(codes(r).includes('not_allowlisted'));
+});
+
+test('allowlist: a list of names, and patterns with * inside the name', () => {
+  const pol = (...names) => (p) => { p.allowed_workloads[0].workloads = names; };
+  const inc = (w) => (i) => { i.workload = w; };
+  assert.equal(decide(pol('deployment/api', 'deployment/chaos-app'), inc('deployment/api')).decision, 'auto_remediate');
+  assert.equal(decide(pol('deployment/api', 'deployment/chaos-app'), inc('deployment/chaos-app')).decision, 'auto_remediate');
+  assert.equal(decide(pol('deployment/chaos-app-*'), inc('deployment/chaos-app-pvc')).decision, 'auto_remediate');
+  assert.equal(decide(pol('deployment/*-worker'), inc('deployment/email-worker')).decision, 'auto_remediate');
+  assert.equal(decide(pol('deployment/ch*-app'), inc('deployment/chaos-app')).decision, 'auto_remediate');
+  // a pattern is anchored at both ends and never matches across a slash
+  assert.ok(codes(decide(pol('deployment/chaos-app-*'), inc('deployment/chaos-app'))).includes('not_allowlisted'));
+  assert.ok(codes(decide(pol('deployment/chaos-app-*'), inc('deployment/my-chaos-app-1'))).includes('not_allowlisted'));
+  assert.ok(codes(decide(pol('deployment/chaos-*'), inc('deployment/chaos-a/../b'))).includes('not_allowlisted'));
+  assert.ok(codes(decide(pol('deployment/chaos-app'), inc('deployment/chaos-app-pvc'))).includes('not_allowlisted'));
+  assert.ok(codes(decide(pol('deployment/api-*'), inc('statefulset/api-db'))).includes('not_allowlisted'));
+});
+
+test('allowlist: cluster and namespace must match exactly, a pattern never widens them', () => {
+  assert.ok(codes(decide((p) => { p.allowed_workloads[0].workloads = ['deployment/chaos-*']; }, (i) => { i.namespace = 'workloads2'; })).includes('not_allowlisted'));
+  assert.ok(codes(decide((p) => { p.allowed_workloads[0].namespace = 'work*'; })).includes('not_allowlisted'));
+  const two = (p) => { p.allowed_workloads.push({ cluster: 'kube-resolve', namespace: 'payments', workloads: ['deployment/api-*'] }); };
+  assert.equal(decide(two, (i) => { i.namespace = 'payments'; i.workload = 'deployment/api-gateway'; }).decision, 'auto_remediate');
+  assert.ok(codes(decide(two, (i) => { i.namespace = 'payments'; i.workload = 'deployment/chaos-app'; })).includes('not_allowlisted'));
+});
+
+test('allowlist: regex characters in a pattern are literal, and malformed entries fail closed', () => {
+  assert.ok(codes(decide((p) => { p.allowed_workloads[0].workloads = ['deployment/chaos.app']; }, (i) => { i.workload = 'deployment/chaosXapp'; })).includes('not_allowlisted'));
+  assert.ok(codes(decide((p) => { p.allowed_workloads[0].workloads = ['deployment/(a|b)+']; })).includes('not_allowlisted'));
+  // the old shape (a single `workload` string), a string instead of a list, and an empty list all allow nothing
+  assert.ok(codes(decide((p) => { p.allowed_workloads = [{ cluster: 'kube-resolve', namespace: 'workloads', workload: 'deployment/chaos-app' }]; })).includes('not_allowlisted'));
+  assert.ok(codes(decide((p) => { p.allowed_workloads[0].workloads = 'deployment/chaos-app'; })).includes('not_allowlisted'));
+  assert.ok(codes(decide((p) => { p.allowed_workloads[0].workloads = []; })).includes('not_allowlisted'));
 });

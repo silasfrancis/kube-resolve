@@ -6,7 +6,7 @@
 //   decision: auto_remediate | needs_approval | notify_only | escalate
 //   action  : the action to run (only set for auto_remediate and needs_approval)
 //   reasons : every rule that said no, as { code, detail }; empty when the action is allowed
-// The rules live in policies/policy.yaml. The database guards in sql/action-request.sql repeat the hard ones.
+// The rules live in policies/kube-resolve/policy.yaml. The database guards in sql/action-request.sql repeat the hard ones.
 const cfg = $('Config').first().json.data.policy;
 const inc = $input.first().json;
 const now = inc.now ? Date.parse(inc.now) : Date.now();
@@ -30,7 +30,10 @@ if (proposed === 'none') {
 } else {
   act = (cfg.actions || {})[proposed];
   if (!act || !act.enabled) no('action_disabled', `${proposed} is not enabled`);
-  const allowed = (cfg.allowed_workloads || []).some((w) => w.cluster === inc.cluster && w.namespace === inc.namespace && w.workload === inc.workload);
+  // allowed_workloads: per cluster and namespace, a list of exact names or patterns with `*` (the same rule as sql/action-request.sql)
+  const matches = (pattern, name) => new RegExp('^' + String(pattern).replace(/[^a-z0-9*\/-]/g, '\\$&').replace(/\*/g, '[a-z0-9-]*') + '$').test(name);
+  const allowed = (cfg.allowed_workloads || []).some((w) => w.cluster === inc.cluster && w.namespace === inc.namespace &&
+    Array.isArray(w.workloads) && w.workloads.some((pat) => matches(pat, inc.workload)));
   if (!allowed) no('not_allowlisted', `${inc.cluster}/${inc.namespace}/${inc.workload} is not in allowed_workloads`);
   if (!String(inc.workload).startsWith('deployment/')) no('not_a_deployment', `${inc.workload} is not a Deployment`);
   if (act && (act.blocked_categories || []).includes(category)) {

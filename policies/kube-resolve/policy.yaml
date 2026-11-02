@@ -1,4 +1,4 @@
-# Remediation policy. Git-managed: validated in CI, loaded into the policy_config table
+# Remediation policy. Git-managed: reviewed in pull requests, validated in CI, loaded into the policy_config table
 # by `bash scripts/policy-seed.sh`. n8n reads the table (workflow 13 config); workflows never write it.
 # Every top-level key below becomes one row. `kill_switch` is the exception: it is only created when missing,
 # so re-seeding never turns a kill switch that an operator switched on back off (see scripts/kill-switch.sh).
@@ -14,11 +14,18 @@ kill_switch:
   enabled: false
   reason: ""
 
-# Only these workloads can ever be remediated. Restart works on stateless Deployments only.
+# Only these workloads can ever be remediated. One entry per cluster and namespace; `workloads` is a list, and a
+# name may contain `*` (matches any run of letters, digits and dashes inside the name). Examples:
+#   - deployment/chaos-app            exactly this Deployment
+#   - deployment/chaos-app-*          chaos-app-pvc, chaos-app-fulldisk, ... (not chaos-app itself: list both)
+# Restart works on stateless Deployments only. A pattern needs at least 3 literal characters (no bare `*`), and the
+# cluster and namespace are never patterns, so one typo cannot open a whole namespace.
 allowed_workloads:
   - cluster: kube-resolve
     namespace: workloads
-    workload: deployment/chaos-app
+    workloads:
+      - deployment/chaos-app
+      - deployment/chaos-app-*
 
 # What each action may do. mode: auto (policy decides alone), approval (a human approves in Slack, Phase 5),
 # notify_only (never acts). blocked_categories: do not use this action when the diagnosis says the cause is one

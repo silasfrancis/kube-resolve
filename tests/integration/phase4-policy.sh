@@ -14,22 +14,22 @@ NS="$TEST_NS"
 WL="deployment/kr-test-app"
 FP=$(printf '%s' "kube-resolve|$NS|$WL|CrashLoopBackOff" | sha256sum | cut -d' ' -f1)
 
-SAVED=$(db "SELECT coalesce(jsonb_object_agg(key, value), '{}'::jsonb) FROM policy_config" | head -1)
+SAVED=$(db "SELECT coalesce(jsonb_object_agg(key, value), '{}'::jsonb) FROM policy_config WHERE app='kube-resolve'" | head -1)
 restore_policy() {
-  db "DELETE FROM policy_config;" >/dev/null
+  db "DELETE FROM policy_config WHERE app='kube-resolve';" >/dev/null
   printf '%s' "$SAVED" | python3 -c "
 import json,sys
 for k,v in json.load(sys.stdin).items():
-    print(\"INSERT INTO policy_config (key, value) VALUES ('%s', '%s'::jsonb);\" % (k.replace(\"'\",\"''\"), json.dumps(v).replace(\"'\",\"''\")))" | kr_psql >/dev/null
+    print(\"INSERT INTO policy_config (app, key, value) VALUES ('kube-resolve', '%s', '%s'::jsonb);\" % (k.replace(\"'\",\"''\"), json.dumps(v).replace(\"'\",\"''\")))" | kr_psql >/dev/null
   reset_test_data
 }
 trap restore_policy EXIT
 
-setpol() { db "INSERT INTO policy_config (key, value) VALUES ('$1', '$2'::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;" >/dev/null; }
+setpol() { db "INSERT INTO policy_config (app, key, value) VALUES ('kube-resolve', '$1', '$2'::jsonb) ON CONFLICT (app, key) DO UPDATE SET value = EXCLUDED.value;" >/dev/null; }
 test_policy() {
   setpol kill_switch '{"enabled": false, "reason": ""}'
   setpol dry_run '{"enabled": true}'
-  setpol allowed_workloads "[{\"cluster\": \"kube-resolve\", \"namespace\": \"$NS\", \"workload\": \"$WL\"}]"
+  setpol allowed_workloads "[{\"cluster\": \"kube-resolve\", \"namespace\": \"$NS\", \"workloads\": [\"$WL\"]}]"
   setpol actions '{"restart": {"enabled": true, "mode": "auto", "cooldown_minutes": 15, "max_attempts": 2, "blocked_categories": ["config", "deployment", "resource", "storage", "scheduling"]}}'
   setpol alert_actions '{"CrashLoopBackOff": "restart", "OOMKilled": "none"}'
   setpol verify '{"deadline_minutes": 5, "poll_seconds": 30}'
@@ -56,14 +56,14 @@ check  "the timeline has decision before action"      "SELECT string_agg(event_t
 section "Phase 4: kill switch (through scripts/kill-switch.sh)"
 reset_test_data; test_policy
 bash "$KR_ROOT/scripts/kill-switch.sh" on "integration test" >/dev/null 2>&1
-expect "kill switch row says enabled"                 "$(db "SELECT value->>'enabled' FROM policy_config WHERE key='kill_switch'" | trim)" "true"
+expect "kill switch row says enabled"                 "$(db "SELECT value->>'enabled' FROM policy_config WHERE app='kube-resolve' AND key='kill_switch'" | trim)" "true"
 expect "firing alert is accepted"                     "$(post_alert crashloop-firing.json)" "200"
 check  "policy answers notify_only"                   "$DECISION" "notify_only" 150
 check  "because of the kill switch"                   "$REASONS" "kill_switch" 30
 check  "the incident still gets analyzed"             "$STATUS" "analyzed" 30
 expect "no action was even recorded"                  "$(db "$ACTIONS" | trim)" "0"
 bash "$KR_ROOT/scripts/kill-switch.sh" off >/dev/null 2>&1
-expect "kill switch row says disabled again"          "$(db "SELECT value->>'enabled' FROM policy_config WHERE key='kill_switch'" | trim)" "false"
+expect "kill switch row says disabled again"          "$(db "SELECT value->>'enabled' FROM policy_config WHERE app='kube-resolve' AND key='kill_switch'" | trim)" "false"
 
 section "Phase 4: workload not in the allowlist"
 reset_test_data; test_policy
@@ -72,6 +72,13 @@ expect "firing alert is accepted"                     "$(post_alert crashloop-fi
 check  "policy answers notify_only"                   "$DECISION" "notify_only" 150
 check  "because the workload is not allowlisted"      "$REASONS" "not_allowlisted" 30
 expect "no action recorded"                           "$(db "$ACTIONS" | trim)" "0"
+
+section "Phase 4: allowlist given as a pattern"
+reset_test_data; test_policy
+setpol allowed_workloads "[{\"cluster\": \"kube-resolve\", \"namespace\": \"$NS\", \"workloads\": [\"deployment/other\", \"deployment/kr-test-*\"]}]"
+expect "firing alert is accepted"                     "$(post_alert crashloop-firing.json)" "200"
+check  "policy accepts kr-test-app through the pattern" "$DECISION" "auto_remediate" 150
+check  "the dry-run action is recorded"               "SELECT status || '/' || dry_run FROM actions WHERE namespace='$NS' ORDER BY id DESC LIMIT 1" "succeeded/true" 60
 
 section "Phase 4: alert type with no automated action"
 reset_test_data; test_policy

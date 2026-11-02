@@ -53,12 +53,12 @@ From your PC after `bash scripts/push-to-vm.sh`: `ssh -t oracle-vm 'cd kube-reso
 | 3 | `unit/diagnose.test.js` | `6-diagnose-plan.js`, `7-diagnose-evidence.js`, `5-notify-blocks.js` against recorded Kubernetes, Prometheus and Loki responses (`fixtures/kubernetes/`, 6 failure scenarios): request planning, redaction, hints, partial evidence, size caps, Slack evidence section (22 tests) |
 | 3 | `sql/phase3.sh` | `orchestrator-start`, `diagnose-load`, `evidence-insert`, `notify-load`, run as a role with n8n_app's rights (29 checks) |
 | 3 | `integration/phase3-diagnose.sh` | firing alert starts the investigation, evidence and diagnose outcome stored (partial without kr-test pods), duplicate does not investigate again, reopen investigates again |
-| 4 | `unit/policy.test.js` | `8-policy-decide.js`: every rule (kill switch, allowlist, Deployments only, blocked causes, cooldown, attempts, modes), all reasons reported, fails closed (15 tests) |
-| 4 | `unit/remediate.test.js` | `9-remediate-restart-request.js` and `10-remediate-restart-result.js`: patch content, name validation, dry run, failure handling (8 tests) |
-| 4 | `unit/verify.test.js` | `11-verify-init.js` and `12-verify-evaluate.js`: the five recovery checks, unreadable data is never "recovered", deadline, worse, progress deadline (13 tests) |
+| 4 | `unit/policy.test.js` | `8-policy-decide.js`: every rule (kill switch, allowlist as a list with `*` patterns, Deployments only, blocked causes, cooldown, attempts, modes), all reasons reported, fails closed (19 tests) |
+| 4 | `unit/remediate.test.js` | `9-remediate-restart-request.js` and `10-remediate-restart-result.js`: patch content, name validation, dry run, failure handling (7 tests) |
+| 4 | `unit/verify.test.js` | `11-verify-init.js` and `12-verify-evaluate.js`: the five recovery checks, unreadable data is never "recovered", deadline, worse, progress deadline (11 tests) |
 | 4 | `unit/notify-decision.test.js` | Decision and Action sections of the Slack message (7 tests) |
-| 4 | `unit/policy-file.test.js` | `policies/policy.yaml` and `scripts/policy.py`: 15 invalid files are rejected, the SQL only ever upserts, quotes cannot break out (22 tests; needs python3-yaml) |
-| 4 | `sql/phase4.sh` | `config-load`, `policy-context`, `decision-record`, `action-request` (every guard, dry run, 8 parallel callers), `action-finish`, `verify-load/finish`, `escalate`, notify columns, policy seed and kill-switch survival (78 checks) |
+| 4 | `unit/policy-file.test.js` | `scripts/policy.py` with `policies/kube-resolve/{policy.yaml,schema.json}`: 31 broken files are rejected with readable messages, strict YAML reading (duplicate keys, yes/no, dates, numbers), SQL only upserts and deletes this app's stale rows, and a made-up second application proves nothing in the script is kube-resolve specific (48 tests; needs python3-yaml and python3-jsonschema) |
+| 4 | `sql/phase4.sh` | `config-load`, `policy-context`, `decision-record`, `action-request` (every guard incl. the allowlist with patterns and malformed values, dry run, 8 parallel callers), `action-finish`, `verify-load/finish`, `escalate`, notify columns, policy seed, per-application scoping of policy_config and kill-switch survival (130 checks) |
 | 4 | `integration/phase4-policy.sh` | dry-run restart, kill switch through `scripts/kill-switch.sh`, not allowlisted, no action for the type, approval mode, cooldown, max attempts escalates. Saves and restores `policy_config`; never changes the cluster |
 
 ## What was verified, and what was not

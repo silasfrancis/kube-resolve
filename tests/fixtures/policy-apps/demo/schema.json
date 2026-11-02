@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "demo application policy",
+  "type": "object",
+  "x-seed-keep-existing": ["pause"],
+  "x-references": [{ "from": "routes", "values_in_keys_of": "channels", "except": ["none"] }],
+  "required": ["rate_limits", "channels", "routes", "pause"],
+  "additionalProperties": false,
+  "properties": {
+    "rate_limits": { "type": "object", "required": ["per_minute"], "additionalProperties": false, "properties": { "per_minute": { "type": "integer", "minimum": 1 } } },
+    "channels": { "type": "object", "additionalProperties": { "type": "object", "required": ["enabled"], "properties": { "enabled": { "type": "boolean" } } } },
+    "routes": { "type": "object", "additionalProperties": { "type": "string" } },
+    "pause": { "type": "object", "required": ["enabled"], "properties": { "enabled": { "type": "boolean" } } }
+  }
+}

@@ -1,7 +1,7 @@
 # Phase 4: workflows `13 config`, `05 policy`, `08 remediate-restart`, `09 verify` and the kill switch
 
 How a diagnosed incident becomes a safe, bounded, verified action. The AI is not involved yet (Phase 6): the proposed
-action comes from `alert_actions` in `policies/policy.yaml`. All rules live in that file, never in a node.
+action comes from `alert_actions` in `policies/kube-resolve/policy.yaml`. All rules live in that file, never in a node.
 
 ```
 02 orchestrator ──> 05 policy ──┬─ auto_remediate ──> 08 remediate-restart ──> 09 verify ──> resolved | escalated
@@ -12,12 +12,20 @@ action comes from `alert_actions` in `policies/policy.yaml`. All rules live in t
 
 ## Before building: load the policy
 ```bash
-bash scripts/install-tools.sh      # adds python3-yaml (see README-phase4 for the two-line change)
-bash scripts/policy-seed.sh        # validates policies/policy.yaml and loads policy_config
+bash scripts/install-tools.sh      # adds python3-yaml and python3-jsonschema (see README-phase4 for the two-line change)
+task dc -- run --rm migrate        # applies db/migrations/20261101000000_policy_config_app.sql (policy rows get an app column)
+bash scripts/policy-seed.sh        # validates policies/kube-resolve/policy.yaml against schema.json and loads policy_config
 bash scripts/kill-switch.sh status
 ```
 `dry_run` is **on** in the committed policy. Leave it on until you have watched an incident go through. Re-seeding is
-safe: every key is overwritten from the file except `kill_switch`, which is only created when missing.
+safe: every key is overwritten from the file except `kill_switch`, which is only created when missing, and a heading that
+was removed from the file is removed from the table (for this application only).
+
+Policy tooling in one paragraph: `policies/<app>/policy.yaml` is the file, `policies/<app>/schema.json` (JSON Schema) is
+the rulebook, `scripts/policy.py` is generic. A new heading needs a schema entry, not a Python change; `x-seed-keep-existing`
+in the schema names the keys that are only inserted when missing; `x-references` checks one heading's values against
+another's keys. `policy_config` rows carry an `app` column, and every query in this repo reads `app = 'kube-resolve'`. A second
+application keeps its own folder under `policies/` and its own rows; see `bash scripts/policy-seed.sh <app>`.
 
 Kill switch: `bash scripts/kill-switch.sh on "reason"` and `... off`. While it is on, policy answers notify_only and the
 database guard skips any action that is requested. Alerts, evidence and Slack messages keep working.
@@ -45,7 +53,8 @@ Postgres gives `policy` back as an object. If a node later complains that it is 
 
 Decisions: `auto_remediate`, `needs_approval`, `notify_only`, `escalate`. Every rule that said no is in `reasons`
 (`kill_switch`, `incident_not_open`, `no_action_for_alert_type`, `action_disabled`, `not_allowlisted`, `not_a_deployment`,
-`cause_not_fixable_by_action`, `cooldown`, `max_attempts`, `mode_notify_only`). The decision is written to the timeline
+`cause_not_fixable_by_action`, `cooldown`, `max_attempts`, `mode_notify_only`). The SQL guard uses the same codes
+(`kill_switch`, `incident_not_open`, `action_disabled`, `not_allowlisted`, `cooldown`, `max_attempts`). The decision is written to the timeline
 by `Record decision`, which also moves a still-`investigating` incident to `analyzed`.
 
 The diagnosis counts: a restart is refused when the hints say the cause is `config`, `deployment`, `resource`, `storage`
@@ -70,7 +79,9 @@ or `scheduling` (a restart does not fix a missing secret, a bad image, a memory 
 | 13 | `Return skipped`, `Return dry run`, `Return failed`, `Return` | Code | each returns the envelope: `{ ok, data: { action_id, ... }, error }`. `Return skipped`: `ok: true, data: { skipped: true, reason }`; `Return dry run`: `ok: true, data: { dry_run: true }`; `Return failed`: `ok: false, error: 'restart failed'`; `Return` (after `Verify`): `ok: true` |
 
 Guards, all in `action-request.sql` (the database, not the workflow): kill switch, incident still open, action enabled,
-cooldown, maximum attempts. Two callers cannot both pass: the incident row is the gate (`remediating` can only be set
+workload allowlisted, cooldown, maximum attempts. The allowlist (`allowed_workloads`: per cluster and namespace a list of
+Deployment names, where `*` may stand for letters, digits and dashes) is checked by `05 policy` and again here, so a
+caller that skips policy still cannot reach a workload the file does not name. Two callers cannot both pass: the incident row is the gate (`remediating` can only be set
 once). Dry-run actions are recorded but do not count toward cooldown or attempts and do not touch the incident.
 Known limit: the cooldown is per workload, but the gate is per incident, so two different incidents on one workload
 requested in the same instant could both pass. They are separate alert types, which makes it rare.
@@ -122,7 +133,7 @@ shows the decision and every reason (`06 notify` now has Decision and Action sec
 The automated suite never touches the cluster (dry-run is forced). To see a real restart once:
 1. `kubectl get deploy -n workloads chaos-app` exists and is healthy; its pods are Running.
 2. Make it crash without a diagnosis that blocks a restart: call the chaos app's `/crash` endpoint, or scale a faulty build in.
-3. Set `dry_run` to `{"enabled": false}` in `policies/policy.yaml`, run `bash scripts/policy-seed.sh`.
+3. Set `dry_run` to `{"enabled": false}` in `policies/kube-resolve/policy.yaml`, run `bash scripts/policy-seed.sh`.
 4. Wait for `KRPodCrashLooping` (2 minutes). Watch: Slack message (Decision, then Action), the `actions` row, and
    `SELECT status FROM incidents ORDER BY id DESC LIMIT 1` going `remediating`, `verifying`, `resolved`.
 5. Set `dry_run` back to `true` and re-seed.
