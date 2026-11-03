@@ -43,7 +43,7 @@ const BAD = {
   'namespace-pattern': /allowed_workloads\[1\]\.namespace: must be a plain namespace name: patterns are not allowed here/,
   'extra-field': /allowed_workloads\[0\]: Additional properties are not allowed \('everything' was unexpected\)/,
   'old-workload-key': /`workload` was renamed to `workloads` and is now a list/,
-  'empty-workloads': /allowed_workloads\[0\]\.workloads: \[\] is too short/,
+  'empty-workloads': /allowed_workloads\[0\]\.workloads: \[\] (is too short|should be non-empty)/,
   'workloads-not-list': /workloads: 'deployment\/chaos-app' is not of type 'array'/,
   'bare-star': /workloads\[1\]: must be deployment\/<name>.*at least 3 literal characters/,
   'short-pattern': /workloads\[1\]: must be deployment\/<name>/,

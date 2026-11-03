@@ -24,7 +24,7 @@ kr_psql() {
   if [[ -n ${KR_PSQL_CMD:-} ]]; then
     $KR_PSQL_CMD
   else
-    docker compose -f "$KR_ROOT/compose/docker-compose.yaml" exec -T postgres \
+    docker compose --env-file "$KR_ROOT/.env" -f "$KR_ROOT/compose/docker-compose.yaml" exec -T postgres \
       psql -U postgres -d incidents -At -v ON_ERROR_STOP=1
   fi
 }
