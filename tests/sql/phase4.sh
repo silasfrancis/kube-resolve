@@ -80,7 +80,7 @@ section "action-request.sql: the guards"
 policy_default
 fire a1 >/dev/null; ID=$(idof a1)
 db "UPDATE incidents SET status='analyzed' WHERE id=$ID;" >/dev/null
-out=$(run action-request.sql 'bigint, text, text, text' "$ID, 'restart', '{\"k\":\"v\"}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID, 'restart', '{\"k\":\"v\"}', 'policy', ''")
 [[ $out =~ ^[0-9]+\|executing\|\|f\|$NS\|$WL$ ]] && pass "happy path: executing, not a dry run" || fail "happy path" "$out"
 ACT=$(echo "$out" | cut -d'|' -f1)
 expect "incident is remediating"                "$(status $ID)" "remediating"
@@ -88,63 +88,63 @@ expect "attempt_count is 1 and last_action_at set" "$(one "SELECT attempt_count 
 expect "params stored"                          "$(one "SELECT params->>'k' FROM actions WHERE id=$ACT")" "v"
 expect "requested_by stored"                    "$(one "SELECT requested_by FROM actions WHERE id=$ACT")" "policy"
 expect "state change event analyzed -> remediating" "$(one "SELECT count(*) FROM incident_events WHERE incident_id=$ID AND event_type='action' AND from_status='analyzed' AND to_status='remediating' AND (detail->>'action_id')::bigint=$ACT")" "1"
-out=$(run action-request.sql 'bigint, text, text, text' "$ID, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID, 'restart', '{}', 'policy', ''")
 [[ $out =~ ^[0-9]+\|skipped\|incident_not_open\|f\| ]] && pass "second request for the same incident is skipped (incident_not_open)" || fail "second request" "$out"
 expect "and nothing else changed"               "$(one "SELECT status || '/' || attempt_count FROM incidents WHERE id=$ID")" "remediating/1"
 expect "the skip is recorded as an action row"  "$(one "SELECT count(*) FROM actions WHERE incident_id=$ID AND status='skipped' AND skipped_reason='incident_not_open'")" "1"
 
 fire a2 >/dev/null; ID=$(idof a2); db "UPDATE incidents SET status='analyzed' WHERE id=$ID;" >/dev/null
 setpol kill_switch '{"enabled": true, "reason": "test"}'
-out=$(run action-request.sql 'bigint, text, text, text' "$ID, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|skipped\|kill_switch\| ]] && pass "kill switch: skipped" || fail "kill switch" "$out"
 expect "kill switch leaves the incident alone"  "$(one "SELECT status || '/' || attempt_count FROM incidents WHERE id=$ID")" "analyzed/0"
 setpol kill_switch '{"enabled": false, "reason": ""}'
 
 setpol actions '{"restart": {"enabled": false, "mode": "auto", "cooldown_minutes": 15, "max_attempts": 2}}'
-out=$(run action-request.sql 'bigint, text, text, text' "$ID, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|skipped\|action_disabled\| ]] && pass "disabled action: skipped" || fail "disabled action" "$out"
 setpol actions '{}'
-out=$(run action-request.sql 'bigint, text, text, text' "$ID, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|skipped\|action_disabled\| ]] && pass "action missing from the policy: skipped" || fail "missing action" "$out"
 policy_default
 
 # cooldown: a real restart of the same workload 5 minutes ago (another incident on the same workload)
 db "INSERT INTO actions (incident_id, cluster, namespace, workload, action_type, status, requested_at) VALUES ($(idof a1),'kube-resolve','$NS','$WL','restart','succeeded', now() - interval '5 minutes');" >/dev/null
-out=$(run action-request.sql 'bigint, text, text, text' "$ID, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|skipped\|cooldown\| ]] && pass "cooldown: a restart 5 minutes ago blocks" || fail "cooldown" "$out"
 db "UPDATE actions SET requested_at = now() - interval '16 minutes' WHERE incident_id=$(idof a1) AND status='succeeded';" >/dev/null
 db "UPDATE actions SET requested_at = now() - interval '16 minutes' WHERE incident_id=$(idof a1) AND status='executing';" >/dev/null
 db "UPDATE actions SET requested_at = now() - interval '16 minutes' WHERE incident_id=$(idof a1);" >/dev/null
-out=$(run action-request.sql 'bigint, text, text, text' "$ID, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|executing\| ]] && pass "cooldown: a restart 16 minutes ago does not block" || fail "cooldown expired" "$out"
 db "UPDATE incidents SET status='analyzed' WHERE id=$ID;" >/dev/null    # reuse the incident for the next checks
 db "UPDATE actions SET status='skipped', skipped_reason='x' WHERE incident_id=$ID AND status='executing';" >/dev/null
 
 # max attempts
 db "UPDATE incidents SET attempt_count=2 WHERE id=$ID;" >/dev/null
-out=$(run action-request.sql 'bigint, text, text, text' "$ID, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|skipped\|max_attempts\| ]] && pass "maximum attempts: skipped" || fail "max attempts" "$out"
 expect "and the incident is untouched"          "$(status $ID)" "analyzed"
 
 # incident states that must never be acted on
 for st in resolved escalated verifying awaiting_approval new; do
   db "UPDATE incidents SET status='$st', attempt_count=0 WHERE id=$ID;" >/dev/null
-  out=$(run action-request.sql 'bigint, text, text, text' "$ID, 'restart', '{}', 'policy'")
+  out=$(run action-request.sql 'bigint, text, text, text, text' "$ID, 'restart', '{}', 'policy', ''")
   [[ $out =~ \|skipped\|incident_not_open\| ]] && pass "incident is $st: skipped" || fail "incident $st" "$out"
 done
 db "UPDATE incidents SET status='investigating', attempt_count=0 WHERE id=$ID;" >/dev/null
-out=$(run action-request.sql 'bigint, text, text, text' "$ID, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|executing\| ]] && pass "an investigating incident can be acted on" || fail "investigating" "$out"
 
 # failed and executing actions count for the cooldown, skipped ones do not
 fire a3 >/dev/null; ID3=$(idof a3); db "UPDATE incidents SET status='analyzed' WHERE id=$ID3;" >/dev/null
 db "DELETE FROM actions WHERE namespace='$NS';" >/dev/null 2>&1 || db "UPDATE actions SET requested_at = now() - interval '3 days' WHERE namespace='$NS';" >/dev/null
 db "INSERT INTO actions (incident_id, cluster, namespace, workload, action_type, status, requested_at) VALUES ($ID3,'kube-resolve','$NS','$WL','restart','skipped', now());" >/dev/null
-out=$(run action-request.sql 'bigint, text, text, text' "$ID3, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID3, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|executing\| ]] && pass "a skipped action does not start a cooldown" || fail "skipped does not count" "$out"
 fire a4 other >/dev/null 2>&1; fire a4 OOMKilled >/dev/null; ID4=$(idof a4); db "UPDATE incidents SET status='analyzed' WHERE id=$ID4;" >/dev/null
 db "UPDATE actions SET status='failed' WHERE incident_id=$ID3 AND status='executing';" >/dev/null
-out=$(run action-request.sql 'bigint, text, text, text' "$ID4, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID4, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|skipped\|cooldown\| ]] && pass "a failed restart still starts the cooldown" || fail "failed counts" "$out"
 
 # dry run
@@ -153,17 +153,17 @@ fire a5 >/dev/null 2>&1; fire a5 OOMKilled >/dev/null 2>&1
 fire a6 BadThing >/dev/null 2>&1
 db "UPDATE actions SET requested_at = now() - interval '3 days' WHERE namespace='$NS';" >/dev/null
 fire a7 PodPending >/dev/null; ID7=$(idof a7); db "UPDATE incidents SET status='analyzed' WHERE id=$ID7;" >/dev/null
-out=$(run action-request.sql 'bigint, text, text, text' "$ID7, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID7, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|executing\|\|t\| ]] && pass "dry run: executing with dry_run true" || fail "dry run" "$out"
 expect "dry run does not change the incident"   "$(one "SELECT status || '/' || attempt_count || '/' || (last_action_at IS NULL) FROM incidents WHERE id=$ID7")" "analyzed/0/true"
-out=$(run action-request.sql 'bigint, text, text, text' "$ID7, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID7, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|executing\|\|t\| ]] && pass "dry run again: no cooldown, no attempt limit" || fail "dry run twice" "$out"
 setpol dry_run '{"enabled": false}'
 
 # the database refuses anything that is not one of the four actions
-out=$(run action-request.sql 'bigint, text, text, text' "$ID7, 'delete_pvc', '{}', 'policy' " 2>&1)
+out=$(run action-request.sql 'bigint, text, text, text, text' "$ID7, 'delete_pvc', '{}', 'policy', '' " 2>&1)
 [[ $out == *violates* || $out == *ERROR* ]] && pass "an action outside the allowlisted four is rejected" || fail "delete_pvc" "$out"
-expect "unknown incident returns no row"        "$(run action-request.sql 'bigint, text, text, text' "999999999, 'restart', '{}', 'policy'" | wc -l | trim)" "0"
+expect "unknown incident returns no row"        "$(run action-request.sql 'bigint, text, text, text, text' "999999999, 'restart', '{}', 'policy', ''" | wc -l | trim)" "0"
 
 section "action-request.sql: the allowlist"
 policy_default
@@ -173,7 +173,7 @@ try_allow() {   # try_allow <label> <expected reason or executing> <allowed_work
   db "UPDATE incidents SET workload='$wl' WHERE id=$IDAL;" >/dev/null
   db "UPDATE incidents SET status='analyzed', attempt_count=0 WHERE id=$IDAL;" >/dev/null
   db "DELETE FROM actions WHERE incident_id=$IDAL;" >/dev/null
-  local out; out=$(run action-request.sql 'bigint, text, text, text' "$IDAL, 'restart', '{}', 'policy'" 2>&1)
+  local out; out=$(run action-request.sql 'bigint, text, text, text, text' "$IDAL, 'restart', '{}', 'policy', ''" 2>&1)
   if [[ $want == executing ]]; then
     [[ $out =~ \|executing\| ]] && pass "$label" || fail "$label" "$out"
   else
@@ -202,14 +202,14 @@ try_allow "an entry that is not an object allows nothing"             not_allowl
 try_allow "allowed_workloads that is not a list allows nothing"       not_allowlisted  "{\"workload\": \"$WL\"}"
 try_allow "an empty allowlist allows nothing"                         not_allowlisted  "[]"
 db "DELETE FROM policy_config WHERE app='kube-resolve' AND key='allowed_workloads';" >/dev/null
-out=$(run action-request.sql 'bigint, text, text, text' "$IDAL, 'restart', '{}', 'policy'" 2>&1)
+out=$(run action-request.sql 'bigint, text, text, text, text' "$IDAL, 'restart', '{}', 'policy', ''" 2>&1)
 [[ $out =~ \|skipped\|not_allowlisted\| ]] && pass "no allowlist at all fails closed" || fail "no allowlist" "$out"
 policy_default
 
 section "action-request.sql: parallel callers"
 fire p1 >/dev/null; IDP=$(idof p1); db "UPDATE incidents SET status='analyzed' WHERE id=$IDP;" >/dev/null
 db "UPDATE actions SET requested_at = now() - interval '3 days' WHERE namespace='$NS';" >/dev/null
-for n in 1 2 3 4 5 6 7 8; do ( run action-request.sql 'bigint, text, text, text' "$IDP, 'restart', '{}', 'policy'" >/dev/null ) & done; wait
+for n in 1 2 3 4 5 6 7 8; do ( run action-request.sql 'bigint, text, text, text, text' "$IDP, 'restart', '{}', 'policy', ''" >/dev/null ) & done; wait
 expect "8 parallel requests: exactly one executes"  "$(one "SELECT count(*) FROM actions WHERE incident_id=$IDP AND status='executing'")" "1"
 expect "the others are skipped as incident_not_open" "$(one "SELECT count(*) FROM actions WHERE incident_id=$IDP AND status='skipped' AND skipped_reason='incident_not_open'")" "7"
 expect "attempt_count is 1"                     "$(one "SELECT attempt_count FROM incidents WHERE id=$IDP")" "1"
@@ -226,13 +226,13 @@ expect "and the action stays succeeded"         "$(one "SELECT status FROM actio
 
 fire f1 >/dev/null; IDF=$(idof f1); db "UPDATE incidents SET status='analyzed' WHERE id=$IDF;" >/dev/null
 db "UPDATE actions SET requested_at = now() - interval '3 days' WHERE namespace='$NS';" >/dev/null
-ACTF=$(run action-request.sql 'bigint, text, text, text' "$IDF, 'restart', '{}', 'policy'" | cut -d'|' -f1)
+ACTF=$(run action-request.sql 'bigint, text, text, text, text' "$IDF, 'restart', '{}', 'policy', ''" | cut -d'|' -f1)
 expect "real failure: incident is escalated"    "$(run action-finish.sql 'bigint, text, text' "$ACTF, 'failed', '{\"message\":\"forbidden\"}'" | tr -d ' ')" "$ACTF|failed|escalated"
 
 fire f2 >/dev/null; IDD=$(idof f2); db "UPDATE incidents SET status='analyzed' WHERE id=$IDD;" >/dev/null
 setpol dry_run '{"enabled": true}'
 db "UPDATE actions SET requested_at = now() - interval '3 days' WHERE namespace='$NS';" >/dev/null
-ACTD=$(run action-request.sql 'bigint, text, text, text' "$IDD, 'restart', '{}', 'policy'" | cut -d'|' -f1)
+ACTD=$(run action-request.sql 'bigint, text, text, text, text' "$IDD, 'restart', '{}', 'policy', ''" | cut -d'|' -f1)
 expect "dry run: the incident goes back to analyzed, nothing to verify" "$(run action-finish.sql 'bigint, text, text' "$ACTD, 'succeeded', '{\"dry_run\":true}'" | tr -d ' ')" "$ACTD|succeeded|analyzed"
 setpol dry_run '{"enabled": false}'
 expect "unknown action returns no row"          "$(run action-finish.sql 'bigint, text, text' "999999999, 'succeeded', '{}'" | wc -l | trim)" "0"
@@ -262,7 +262,7 @@ expect "a resolved incident is not escalated"   "$(run escalate.sql 'bigint, tex
 section "notify-load.sql: decision and action"
 fire n1 >/dev/null; IDN=$(idof n1)
 row=$(run notify-load.sql bigint "$IDN")
-[[ $row == *"||0|||summary for n1" ]] && pass "no hints, decision or action: empty columns, summary still last" || fail "empty columns" "$row"
+[[ $row == *"||0||||summary for n1" ]] && pass "no hints, decision or action: empty columns, summary still last" || fail "empty columns" "$row"
 db "UPDATE incidents SET status='investigating' WHERE id=$IDN;" >/dev/null
 run decision-record.sql 'bigint, text' "$IDN, '{\"decision\":\"notify_only\",\"reasons\":[{\"code\":\"cooldown\",\"detail\":\"d\"}]}'" >/dev/null
 db "INSERT INTO actions (incident_id, cluster, namespace, workload, action_type, status, dry_run, skipped_reason) VALUES ($IDN,'kube-resolve','$NS','$WL','restart','skipped',false,'cooldown');" >/dev/null
@@ -274,10 +274,10 @@ db "DELETE FROM policy_config;" >/dev/null
 SEED=$(python3 "$KR_ROOT/scripts/policy.py" sql) || { fail "policy.py sql ran" "needs python3 and PyYAML"; SEED=""; }
 if [[ -n $SEED ]]; then
   printf '%s\n' "$SEED" | kr_psql >/dev/null 2>&1
-  expect "seed creates all 8 keys"              "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "8"
+  expect "seed creates all 9 keys"              "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "9"
   expect "seed value is the file's value"       "$(one "SELECT value->'restart'->>'cooldown_minutes' FROM policy_config WHERE app='kube-resolve' AND key='actions'")" "15"
   printf '%s\n' "$SEED" | kr_psql >/dev/null 2>&1
-  expect "seeding twice keeps 8 keys"           "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "8"
+  expect "seeding twice keeps 9 keys"           "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "9"
   setpol actions '{"restart": {"cooldown_minutes": 999}}'
   setpol kill_switch '{"enabled": true, "reason": "operator"}'
   printf '%s\n' "$SEED" | kr_psql >/dev/null 2>&1
@@ -304,14 +304,14 @@ out=$(db "INSERT INTO policy_config (key, value) VALUES ('no_app', '{}')" 2>&1)
 [[ $out == *null* || $out == *ERROR* ]] && pass "a row without an app is refused" || fail "app required" "$out"
 fire sc1 >/dev/null; IDS=$(idof sc1); db "UPDATE incidents SET status='analyzed' WHERE id=$IDS;" >/dev/null
 setpol dry_run '{"enabled": false}'
-out=$(run action-request.sql 'bigint, text, text, text' "$IDS, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$IDS, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|executing\|\|f\| ]] && pass "another app's kill switch and dry-run rows are ignored by the guards" || fail "guards ignore other apps" "$out"
 db "UPDATE incidents SET status='analyzed', attempt_count=0 WHERE id=$IDS;" >/dev/null; db "DELETE FROM actions WHERE incident_id=$IDS;" >/dev/null
 db "DELETE FROM policy_config WHERE app='kube-resolve' AND key='allowed_workloads';" >/dev/null
-out=$(run action-request.sql 'bigint, text, text, text' "$IDS, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$IDS, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|skipped\|not_allowlisted\| ]] && pass "another app's allowlist does not allow this app's workload" || fail "allowlist is per app" "$out"
 db "DELETE FROM policy_config WHERE app='kube-resolve' AND key='actions';" >/dev/null
-out=$(run action-request.sql 'bigint, text, text, text' "$IDS, 'restart', '{}', 'policy'")
+out=$(run action-request.sql 'bigint, text, text, text, text' "$IDS, 'restart', '{}', 'policy', ''")
 [[ $out =~ \|skipped\|action_disabled\| ]] && pass "another app's enabled action does not enable it here" || fail "actions are per app" "$out"
 policy_default
 
@@ -319,7 +319,7 @@ section "policy seed: two applications, stale headings, protected keys"
 db "DELETE FROM policy_config;" >/dev/null
 python3 "$KR_ROOT/scripts/policy.py" sql | kr_psql >/dev/null 2>&1
 python3 "$KR_ROOT/scripts/policy.py" sql --app demo --schema "$DEMO/schema.json" "$DEMO/policy.yaml" | kr_psql >/dev/null 2>&1
-expect "kube-resolve has 8 rows"                       "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "8"
+expect "kube-resolve has 9 rows"                       "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "9"
 expect "demo has 4 rows"                               "$(one "SELECT count(*) FROM policy_config WHERE app='demo'")" "4"
 POL_APP=kube-resolve setpol stale_heading '{"gone": true}'
 POL_APP=demo setpol stale_heading '{"gone": true}'
@@ -333,7 +333,7 @@ expect "demo's own protected key is untouched too"         "$(one "SELECT value-
 python3 "$KR_ROOT/scripts/policy.py" sql --app demo --schema "$DEMO/schema.json" "$DEMO/policy.yaml" | kr_psql >/dev/null 2>&1
 expect "re-seeding demo removes demo's stale heading"      "$(one "SELECT count(*) FROM policy_config WHERE app='demo' AND key='stale_heading'")" "0"
 expect "demo's protected key is still kept (pause)"        "$(one "SELECT value->>'enabled' FROM policy_config WHERE app='demo' AND key='pause'")" "true"
-expect "kube-resolve still has 8 rows"                     "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "8"
+expect "kube-resolve still has 9 rows"                     "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "9"
 expect "the protected key is never deleted even if absent from the file's keys" "$(db "DELETE FROM policy_config WHERE app='demo' AND key='pause'" >/dev/null; python3 "$KR_ROOT/scripts/policy.py" sql --app demo --schema "$DEMO/schema.json" "$DEMO/policy.yaml" | kr_psql >/dev/null 2>&1; one "SELECT value->>'enabled' FROM policy_config WHERE app='demo' AND key='pause'")" "false"
 db "DELETE FROM policy_config;" >/dev/null
 

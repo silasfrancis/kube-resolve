@@ -65,7 +65,7 @@ or `scheduling` (a restart does not fix a missing secret, a bad image, a memory 
 | # | Node | Type | Settings |
 |---|---|---|---|
 | 1 | `Execute Workflow Trigger` | Execute Workflow Trigger | fields `incident_id` (Number), `requested_by` (String) |
-| 2 | `Request action` | Postgres | `workflows/sql/action-request.sql`, Query Parameters `{{ [$json.incident_id, 'restart', '{}', $json.requested_by ?? 'policy'] }}` |
+| 2 | `Request action` | Postgres | `workflows/sql/action-request.sql`, Query Parameters `{{ [$json.incident_id, 'restart', '{}', $json.requested_by ?? 'policy', $json.approval_id ?? ''] }}` (five values since Phase 5; see `05-approval-flow.md`) |
 | 3 | `Build restart request` | Code | paste `workflows/code/9-remediate-restart-request.js` |
 | 4 | `Skipped?` | IF | `{{ $json.skip }}` is true. True goes to `Return skipped` |
 | 5 | `Dry run?` | IF | `{{ $json.dry_run }}` is true. True goes to `Finish dry run` |

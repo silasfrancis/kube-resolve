@@ -41,3 +41,5 @@ never_automate:
 - change_security_policy
 surprise:
   a: 1
+escalation:
+  stale_minutes: 20

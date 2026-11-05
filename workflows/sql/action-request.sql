@@ -1,14 +1,21 @@
--- 08 remediate-*, node "Request action". Four parameters: incident id, action type, params (JSON string),
--- requested_by ('policy' or an approver).
+-- 08 remediate-*, node "Request action". Five parameters: incident id, action type, params (JSON string),
+-- requested_by ('policy' or an approver), approval id ('' when the policy acts alone).
 -- The guards run here, in the database, so a bug in a workflow cannot skip them and two calls cannot both pass:
---   kill switch, incident still open (investigating or analyzed), action enabled, workload allowlisted, cooldown,
---   maximum attempts. The allowlist is checked here as well as in 05 policy, so no caller can reach a workload that
+--   kill switch, incident still open, action enabled, workload allowlisted, cooldown, maximum attempts.
+--   Without an approval id the incident must be investigating or analyzed. With one it must be awaiting_approval and
+--   the approval must be 'approved', belong to this incident and this action type, and not have been used by an
+--   earlier action (reason 'approval_invalid' otherwise). An approval is good for exactly one action; the same
+--   cooldown, attempt and allowlist guards still apply to it. The allowlist is checked here as well as in 05 policy, so no caller can reach a workload that
 --   policy.yaml does not name (a pattern may contain *, which matches letters, digits and dashes).
 -- The incident row is the gate: only one caller can move it to 'remediating'.
 -- Policy is read for this application only (policy_config.app = 'kube-resolve').
 -- Dry-run actions are recorded but do not count toward cooldown or attempts and do not change the incident status.
 -- Returns one row: action_id, status ('executing' or 'skipped'), skipped_reason, dry_run, namespace, workload.
-WITH c AS (
+WITH apr AS (                          -- the approval named by $5, when there is one
+  SELECT a.id, a.incident_id, a.proposed_action, a.status
+  FROM approvals a WHERE a.id = nullif($5::text, '')::bigint
+),
+c AS (
   SELECT i.id, i.cluster, i.namespace, i.workload, i.status, i.attempt_count,
          coalesce((SELECT (value->>'enabled')::boolean FROM policy_config WHERE app = 'kube-resolve' AND key = 'kill_switch'), false) AS killed,
          coalesce((SELECT (value->>'enabled')::boolean FROM policy_config WHERE app = 'kube-resolve' AND key = 'dry_run'), true) AS dry,
@@ -21,7 +28,13 @@ WITH c AS (
            WHERE pc.app = 'kube-resolve' AND pc.key = 'allowed_workloads'
              AND e->>'cluster' = i.cluster AND e->>'namespace' = i.namespace
              AND i.workload ~ ('^' || replace(regexp_replace(pat, '([^a-z0-9*/-])', '\\\1', 'g'), '*', '[a-z0-9-]*') || '$')
-         ) AS allowed
+         ) AS allowed,
+         (nullif($5::text, '') IS NOT NULL) AS has_appr,
+         EXISTS (
+           SELECT 1 FROM apr
+           WHERE apr.incident_id = i.id AND apr.status = 'approved' AND apr.proposed_action = $2::text
+             AND NOT EXISTS (SELECT 1 FROM actions u WHERE u.approval_id = apr.id AND u.status <> 'skipped')
+         ) AS appr_ok
   FROM incidents i
   WHERE i.id = $1
 ),
@@ -36,7 +49,9 @@ pre AS (
   SELECT c.*,
     CASE
       WHEN c.killed THEN 'kill_switch'
-      WHEN c.status NOT IN ('investigating', 'analyzed') THEN 'incident_not_open'
+      WHEN NOT (CASE WHEN c.has_appr THEN c.status = 'awaiting_approval'
+                     ELSE c.status IN ('investigating', 'analyzed') END) THEN 'incident_not_open'
+      WHEN c.has_appr AND NOT c.appr_ok THEN 'approval_invalid'
       WHEN c.act IS NULL OR coalesce((c.act->>'enabled')::boolean, false) IS NOT TRUE THEN 'action_disabled'
       WHEN NOT c.allowed THEN 'not_allowlisted'
       WHEN (SELECT n FROM cd) > 0 THEN 'cooldown'
@@ -48,7 +63,8 @@ gate AS (
   UPDATE incidents i
   SET status = 'remediating', attempt_count = i.attempt_count + 1, last_action_at = now()
   FROM pre
-  WHERE i.id = pre.id AND pre.reason IS NULL AND NOT pre.dry AND i.status IN ('investigating', 'analyzed')
+  WHERE i.id = pre.id AND pre.reason IS NULL AND NOT pre.dry
+    AND (CASE WHEN pre.has_appr THEN i.status = 'awaiting_approval' ELSE i.status IN ('investigating', 'analyzed') END)
   RETURNING i.id
 ),
 fin AS (
@@ -58,9 +74,9 @@ fin AS (
   FROM pre
 ),
 ins AS (
-  INSERT INTO actions (incident_id, cluster, namespace, workload, action_type, params, requested_by,
+  INSERT INTO actions (incident_id, approval_id, cluster, namespace, workload, action_type, params, requested_by,
                        dry_run, status, skipped_reason, started_at)
-  SELECT f.id, f.cluster, f.namespace, f.workload, $2, $3::jsonb, $4, f.dry,
+  SELECT f.id, (SELECT apr.id FROM apr WHERE apr.incident_id = f.id), f.cluster, f.namespace, f.workload, $2, $3::jsonb, $4, f.dry,
          CASE WHEN f.final_reason IS NULL THEN 'executing' ELSE 'skipped' END,
          f.final_reason,
          CASE WHEN f.final_reason IS NULL THEN now() END

@@ -52,10 +52,16 @@ verify:
   deadline_minutes: 5
   poll_seconds: 30
 
-# Phase 5 (Slack approvals).
+# Slack approvals. approvers are Slack member IDs (profile, three dots, Copy member ID). The same list may run /investigate.
+# An empty list means no approval can be requested (the incident stays at analyzed and Slack says so) and nobody can run /investigate.
 approvals:
   expiry_minutes: 30
-  approvers: []
+  approvers: [U0AMURACCSC]
+
+# 11 escalation-timer escalates an incident that has not changed state for this long while it is new, investigating,
+# remediating or verifying (n8n restarted or a workflow died). Keep it above verify.deadline_minutes.
+escalation:
+  stale_minutes: 20
 
 # Documentation of the hard rule. The validator rejects any action outside the four allowlisted ones, so these
 # can never be added by editing `actions`.

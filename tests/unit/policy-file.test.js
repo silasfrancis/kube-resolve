@@ -43,6 +43,9 @@ const BAD = {
   'namespace-pattern': /allowed_workloads\[1\]\.namespace: must be a plain namespace name: patterns are not allowed here/,
   'extra-field': /allowed_workloads\[0\]: Additional properties are not allowed \('everything' was unexpected\)/,
   'old-workload-key': /`workload` was renamed to `workloads` and is now a list/,
+  'bad-approver': /approvers\[0\]: must be a Slack member ID/,
+  'short-stale': /escalation\.stale_minutes: 2 is less than the minimum of 5/,
+  'duplicate-approver': /approvers: \['U024BE7LH', 'U024BE7LH'\] has non-unique elements/,
   'empty-workloads': /allowed_workloads\[0\]\.workloads: \[\] (is too short|should be non-empty)/,
   'workloads-not-list': /workloads: 'deployment\/chaos-app' is not of type 'array'/,
   'bare-star': /workloads\[1\]: must be deployment\/<name>.*at least 3 literal characters/,
@@ -119,7 +122,7 @@ test('sql: one upsert per key, the kill switch only when missing, stale rows of 
   const r = run('sql', REAL);
   assert.equal(r.status, 0, r.stderr);
   const lines = r.stdout.split('\n').filter((l) => l.startsWith('INSERT'));
-  assert.equal(lines.length, 8);
+  assert.equal(lines.length, 9);
   for (const l of lines) assert.match(l, /^INSERT INTO policy_config \(app, key, value\) VALUES \('kube-resolve', /);
   const ks = lines.find((l) => l.includes("'kill_switch'"));
   assert.match(ks, /ON CONFLICT \(app, key\) DO NOTHING/);

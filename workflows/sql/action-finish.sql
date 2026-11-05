@@ -2,7 +2,8 @@
 -- result as a JSON string.
 -- Closes an action that is 'executing' (a second call changes nothing) and moves the incident on:
 --   real action succeeded -> verifying      real action failed -> escalated
---   dry run (either outcome) -> back to 'analyzed': nothing was changed, so nothing needs verifying
+--   dry run (either outcome) -> back to 'analyzed' (also from 'awaiting_approval', an approved dry run): nothing was
+--   changed, so nothing needs verifying
 -- Returns one row: action_id, status, incident_status. No row when the action was not executing.
 WITH a AS (
   UPDATE actions SET status = $2, result = $3::jsonb, finished_at = now()
@@ -15,7 +16,7 @@ inc AS (
                     WHEN a.status = 'succeeded' THEN 'verifying'
                     ELSE 'escalated' END
   FROM a
-  WHERE i.id = a.incident_id AND (a.dry_run AND i.status IN ('investigating', 'analyzed') OR i.status = 'remediating')
+  WHERE i.id = a.incident_id AND (a.dry_run AND i.status IN ('investigating', 'analyzed', 'awaiting_approval') OR i.status = 'remediating')
   RETURNING i.id, i.status
 ),
 ev AS (

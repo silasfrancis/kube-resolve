@@ -39,3 +39,5 @@ never_automate:
 - force_delete_stateful_workload
 - drain_node
 - change_security_policy
+escalation:
+  stale_minutes: 20

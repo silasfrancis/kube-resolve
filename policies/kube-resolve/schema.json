@@ -7,7 +7,7 @@
   "x-references": [
     { "from": "alert_actions", "values_in_keys_of": "actions", "except": ["none"] }
   ],
-  "required": ["dry_run", "kill_switch", "allowed_workloads", "actions", "alert_actions", "verify", "approvals", "never_automate"],
+  "required": ["dry_run", "kill_switch", "allowed_workloads", "actions", "alert_actions", "verify", "approvals", "escalation", "never_automate"],
   "additionalProperties": false,
   "properties": {
     "dry_run": {
@@ -94,8 +94,18 @@
       "additionalProperties": false,
       "properties": {
         "expiry_minutes": { "type": "integer", "minimum": 1 },
-        "approvers": { "type": "array", "items": { "type": "string" } }
+        "approvers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[UW][A-Z0-9]{2,}$", "x-errors": { "pattern": "must be a Slack member ID such as U024BE7LH (profile, three dots, Copy member ID), not a name" } }
+        }
       }
+    },
+    "escalation": {
+      "type": "object",
+      "required": ["stale_minutes"],
+      "additionalProperties": false,
+      "properties": { "stale_minutes": { "type": "integer", "minimum": 5 } }
     },
     "never_automate": { "type": "array", "items": { "type": "string" } }
   }

@@ -31,5 +31,16 @@ gen n8n_encryption_key          32
 gen alertmanager_webhook_token  32
 gen grafana_admin_password      24
 
+# The Slack signing secret comes from Slack (Basic Information -> App Credentials), it cannot be generated. Compose
+# bind-mounts this file into n8n, so it must exist: until you paste the real value every Slack request fails the
+# signature check (that is the safe default). Never overwritten.
+if [[ ! -s "$DIR/slack_signing_secret" ]]; then
+  printf '%s' 'REPLACE_ME_with_the_slack_signing_secret' > "$DIR/slack_signing_secret"
+  chmod 644 "$DIR/slack_signing_secret"
+  echo "created         : slack_signing_secret (placeholder: paste the real value from Slack)"
+else
+  echo "exists, keeping : slack_signing_secret"
+fi
+
 echo
 echo "Done. Back up secrets/n8n_encryption_key separately (losing it makes stored n8n credentials unreadable)."

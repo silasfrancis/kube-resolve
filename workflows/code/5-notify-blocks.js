@@ -3,7 +3,9 @@
 // Output: channel, text (fallback), blocks_json (a string for the Slack node's Blocks field), update (bool).
 // Builds the Slack message (use it with sql/notify-load.sql). Sections: Observed, Evidence (the deterministic hints
 // that 03 diagnose stored), Decision (what 05 policy decided and why) and Action (what 08 remediate did).
-// The AI section stays a placeholder until Phase 6; the approval buttons come with Phase 5.
+// Approval: while an approval is pending the message carries Approve and Reject buttons (action ids kr_approve and
+// kr_reject, value `<approval id>:<incident id>`; 07 approval-callback reads them); afterwards it says who decided.
+// The AI section stays a placeholder until Phase 6.
 const SLACK_CHANNEL_ID = 'C0000000000';        // REPLACE with the channel ID (not the name); later from workflow 13
 const GRAFANA_URL = 'http://localhost:3000';   // REPLACE; reach Grafana by port-forward unless you expose it
 
@@ -54,6 +56,40 @@ if (dp && dp.decision) {
   const why = Array.isArray(dp.reasons) ? dp.reasons.slice(0, 3).map((r) => `\n\u2022 \`${esc(r.code)}\`: ${esc(r.detail).slice(0, 200)}`).join('') : '';
   blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Decision*\n${esc(WORDS[dp.decision] || dp.decision)}${act}${why}`.slice(0, 2900) } });
 }
+// Approval: buttons while pending, then who decided (or that it expired). The message is rebuilt from the database every time,
+// so it always shows the current state, whoever clicked.
+let ap = i.approval;
+if (typeof ap === 'string') { try { ap = JSON.parse(ap); } catch (e) { ap = null; } }
+const when = (x) => (x ? new Date(x).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : 'unknown');
+const user = (id) => (/^[UW][A-Z0-9]+$/.test(String(id)) ? `<@${id}>` : esc(id));
+let approvalText = '';
+if (ap && ap.id) {
+  const what = `${esc(ap.action_type)} on ${esc(i.workload)}${dp && dp.dry_run ? ' (dry run: nothing will be changed)' : ''}`;
+  if (ap.status === 'pending' && i.status === 'awaiting_approval') {
+    approvalText = `approval needed for ${ap.action_type}`;
+    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Approval needed*\n${what}\nExpires ${when(ap.expires_at)}. Only people on the approver list can decide.` } });
+    const value = `${ap.id}:${i.id}`;
+    blocks.push({
+      type: 'actions',
+      block_id: `kr_approval_${ap.id}`,
+      elements: [
+        { type: 'button', style: 'primary', action_id: 'kr_approve', value, text: { type: 'plain_text', text: 'Approve' },
+          confirm: { title: { type: 'plain_text', text: 'Approve this action?' },
+            text: { type: 'mrkdwn', text: `${what} on incident #${i.id}` },
+            confirm: { type: 'plain_text', text: 'Approve' }, deny: { type: 'plain_text', text: 'Cancel' } } },
+        { type: 'button', style: 'danger', action_id: 'kr_reject', value, text: { type: 'plain_text', text: 'Reject' } },
+      ],
+    });
+  } else if (ap.status === 'approved') {
+    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Approval*\nApproved by ${user(ap.decided_by)} at ${when(ap.decided_at)}: ${what}` } });
+  } else if (ap.status === 'rejected') {
+    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Approval*\nRejected by ${user(ap.decided_by)} at ${when(ap.decided_at)}. Nothing was changed.` } });
+  } else if (ap.status === 'expired') {
+    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Approval*\nExpired at ${when(ap.expires_at)} without a decision. A person has to look at this incident.` } });
+  }
+} else if (dp && dp.decision === 'needs_approval' && i.status !== 'awaiting_approval') {
+  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: '*Approval*\nCould not be requested (see the incident timeline for the reason).' } });
+}
 // Action: what was actually done.
 let la = i.last_action;
 if (typeof la === 'string') { try { la = JSON.parse(la); } catch (e) { la = null; } }
@@ -68,7 +104,7 @@ return {
   json: {
     incident_id: i.id,
     channel: i.slack_channel || SLACK_CHANNEL_ID,
-    text: `${i.severity}: ${i.alert_type} on ${i.workload} (${i.namespace}), incident #${i.id}`,
+    text: `${i.severity}: ${i.alert_type} on ${i.workload} (${i.namespace}), incident #${i.id}${approvalText ? ', ' + approvalText : ''}`,
     blocks_json: JSON.stringify(blocks),
     update: Boolean(i.slack_message_ts),
     ts: i.slack_message_ts || null,
