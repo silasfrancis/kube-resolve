@@ -1,5 +1,5 @@
 // Phase 5: the Code nodes that deal with Slack requests: signature check (13, 14), button click (15), /investigate (16).
-// Runs them with fake n8n globals. The HMAC node of workflow 14 is replaced by node:crypto here, which computes the same value.
+// Runs them with fake n8n globals. The Crypto node (Hmac, credential = the signing secret) of workflow 14 is replaced by node:crypto here.
 //   node --test tests/unit/slack.test.js
 const test = require('node:test');
 const assert = require('node:assert');
@@ -24,11 +24,11 @@ const nodes = (map) => (name) => {
 };
 const runAll = (src, map, input) => new Function('$input', '$', src)(input ? { first: () => ({ json: input }) } : undefined, nodes(map));
 
-// the whole of workflow 14 in one helper: Prepare -> HMAC -> Compare
+// the whole of workflow 14 in one helper: Prepare -> HMAC -> Compare. `secret` stands for the value held by the Crypto credential.
 function verify({ body, timestamp, signature, secret = SECRET, now = NOW }) {
   const trig = { raw_body: body, timestamp, signature, now };
-  const prep = runAll(PREPARE, { 'Execute Workflow Trigger': trig, 'Secret to text': { data: secret } })[0].json;
-  const computed = crypto.createHmac('sha256', prep.secret).update(prep.base).digest('hex');
+  const prep = runAll(PREPARE, { 'Execute Workflow Trigger': trig })[0].json;
+  const computed = crypto.createHmac('sha256', secret).update(prep.base).digest('hex');
   const out = runAll(COMPARE, { Prepare: prep }, { computed });
   assert.equal(out.length, 1);
   return out[0].json;
@@ -40,10 +40,6 @@ const TS = sec(NOW);
 test('verify: a request signed with the secret passes', () => {
   const r = verify({ body: BODY, timestamp: TS, signature: sign(SECRET, TS, BODY) });
   assert.deepEqual(r, { ok: true, data: null, error: null });
-});
-
-test('verify: a secret file with a trailing newline still works', () => {
-  assert.equal(verify({ body: BODY, timestamp: TS, signature: sign(SECRET, TS, BODY), secret: SECRET + '\n' }).ok, true);
 });
 
 test('verify: a tampered body fails', () => {
@@ -75,6 +71,12 @@ test('verify: a new timestamp with an old signature fails (the timestamp is part
   assert.equal(verify({ body: BODY, timestamp: TS, signature: sign(SECRET, old, BODY) }).error, 'bad_signature');
 });
 
+test('verify: when a check fails before the HMAC the node still gets a harmless placeholder to hash', () => {
+  const prep = runAll(PREPARE, { 'Execute Workflow Trigger': { raw_body: '', timestamp: TS, signature: 'x', now: NOW } })[0].json;
+  assert.equal(prep.ok, false);
+  assert.equal(prep.base, 'x');
+});
+
 test('verify: missing or malformed pieces are refused with a reason', () => {
   const good = sign(SECRET, TS, BODY);
   assert.equal(verify({ body: '', timestamp: TS, signature: good }).error, 'empty_body');
@@ -86,22 +88,8 @@ test('verify: missing or malformed pieces are refused with a reason', () => {
   assert.equal(verify({ body: BODY, timestamp: TS, signature: good.replace('v0=', 'v1=') }).error, 'bad_signature_format');
 });
 
-test('verify: an empty or placeholder secret never verifies anything, even a request signed with that placeholder', () => {
-  const placeholder = 'REPLACE_ME_with_the_slack_signing_secret';
-  assert.equal(verify({ body: BODY, timestamp: TS, signature: sign(placeholder, TS, BODY), secret: placeholder }).error, 'secret_not_configured');
-  assert.equal(verify({ body: BODY, timestamp: TS, signature: sign('', TS, BODY), secret: '' }).error, 'secret_not_configured');
-  assert.equal(verify({ body: BODY, timestamp: TS, signature: sign('x', TS, BODY), secret: '\n' }).error, 'secret_not_configured');
-});
-
-test('verify: the secret is not exposed when the check fails before the HMAC (placeholders are passed on instead)', () => {
-  const prep = runAll(PREPARE, { 'Execute Workflow Trigger': { raw_body: '', timestamp: TS, signature: 'x', now: NOW }, 'Secret to text': { data: SECRET } })[0].json;
-  assert.equal(prep.ok, false);
-  assert.equal(prep.secret, 'x');
-  assert.equal(prep.base, 'x');
-});
-
-test('verify: a computed value that is not 64 hex characters never matches', () => {
-  const prep = runAll(PREPARE, { 'Execute Workflow Trigger': { raw_body: BODY, timestamp: TS, signature: sign(SECRET, TS, BODY), now: NOW }, 'Secret to text': { data: SECRET } })[0].json;
+test('verify: a computed value that is not 64 hex characters never matches (an empty credential gives nothing to compare)', () => {
+  const prep = runAll(PREPARE, { 'Execute Workflow Trigger': { raw_body: BODY, timestamp: TS, signature: sign(SECRET, TS, BODY), now: NOW } })[0].json;
   assert.equal(runAll(COMPARE, { Prepare: prep }, { computed: '' })[0].json.ok, false);
   assert.equal(runAll(COMPARE, { Prepare: prep }, {})[0].json.ok, false);
 });

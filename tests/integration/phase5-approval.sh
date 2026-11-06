@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Phase 5: Slack approvals (07 approval-callback, 14 slack-verify), the escalation timer (11) and /investigate (15).
 # Needs n8n + Postgres with workflows 01, 02, 03, 05, 06, 07, 08, 09, 11, 13, 14 and 15 ACTIVE, and the real Slack signing
-# secret in compose/secrets/slack_signing_secret (the tests sign their requests with it, the way Slack does).
+# secret in compose/secrets/slack_signing_secret (a test copy; the tests sign their requests with it, the way Slack does,
+# so it must equal the value in the Crypto credential of workflow 14).
 # Does NOT need the kr-test pods and NEVER changes the cluster: dry-run is forced on and the allowlist only names the fake
 # workload kr-test-app. The policy is saved first and put back at the end (also when the script is interrupted).
 # The Slack messages are real (06 notify posts to your channel); the clicks are posted to n8n directly.

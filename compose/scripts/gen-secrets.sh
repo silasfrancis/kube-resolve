@@ -31,13 +31,13 @@ gen n8n_encryption_key          32
 gen alertmanager_webhook_token  32
 gen grafana_admin_password      24
 
-# The Slack signing secret comes from Slack (Basic Information -> App Credentials), it cannot be generated. Compose
-# bind-mounts this file into n8n, so it must exist: until you paste the real value every Slack request fails the
-# signature check (that is the safe default). Never overwritten.
+# The Slack signing secret comes from Slack (Basic Information -> App Credentials), it cannot be generated. n8n does NOT
+# read this file: n8n keeps the secret in a Crypto credential. This is a TEST COPY of the same value, used only by
+# tests/integration/phase5-approval.sh to sign its requests the way Slack does. Never overwritten.
 if [[ ! -s "$DIR/slack_signing_secret" ]]; then
   printf '%s' 'REPLACE_ME_with_the_slack_signing_secret' > "$DIR/slack_signing_secret"
   chmod 644 "$DIR/slack_signing_secret"
-  echo "created         : slack_signing_secret (placeholder: paste the real value from Slack)"
+  echo "created         : slack_signing_secret (placeholder: paste the real value from Slack, tests only)"
 else
   echo "exists, keeping : slack_signing_secret"
 fi

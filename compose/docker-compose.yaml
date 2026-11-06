@@ -105,9 +105,6 @@ services:
       - n8n_encryption_key
     volumes:
       - n8n_data:/home/node/.n8n
-      # The Slack signing secret, read by workflow 14 slack-verify (Read/Write Files node). Only this one file is visible
-      # inside N8N_RESTRICT_FILE_ACCESS_TO (/files), read-only, so workflows cannot read the other secrets.
-      - ./secrets/slack_signing_secret:/files/slack_signing_secret:ro
     networks:
       backend: {}
       edge: {}

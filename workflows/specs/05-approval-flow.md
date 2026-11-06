@@ -24,24 +24,17 @@ python3 scripts/policy.py validate && bash scripts/policy-seed.sh
 Keep `dry_run: enabled: true` until you have rehearsed the live test below.
 
 ### 2. Slack signing secret (never in a workflow, never in Git)
-Code nodes cannot read env vars or `crypto`, and Community Edition has no Variables, so the secret is a file that only
-workflow `14` reads. `compose/docker-compose.yaml` now bind-mounts `compose/secrets/slack_signing_secret` read-only at
-`/files/slack_signing_secret`. Your compose already sets `N8N_RESTRICT_FILE_ACCESS_TO=/files`, so the Read/Write Files node may
-read that one path and nothing else (the other secrets stay out of reach).
+Slack signs every click and slash command with your app's **Signing Secret** (api.slack.com/apps, your app, **Basic Information**,
+**App Credentials**, Show, Copy; 32 characters; not the `xoxb-` bot token). The Crypto node's **Hmac** action takes its secret from
+an n8n **credential**, so that is where it lives: encrypted in n8n like your other credentials, never in a workflow export.
 
-On the VM (the real value is not sent by `push-to-vm.sh`, secrets are never synced):
+1. In n8n: Credentials, **Create credential**, type **Crypto**. Name it `slack-signing-secret`. Paste the Signing Secret into its secret field and save. (If the credential form shows different fields from what I describe, send me a screenshot.)
+2. Optional, only for `tests/run.sh integration`: the tests have to sign requests the way Slack does, so they need a copy of the same value on the VM:
 ```bash
 bash compose/scripts/gen-secrets.sh          # creates the placeholder file if it is missing
-read -rs S && printf '%s' "$S" > compose/secrets/slack_signing_secret; unset S    # paste the Signing Secret, Enter
-chmod 644 compose/secrets/slack_signing_secret
-docker compose --env-file .env -f compose/docker-compose.yaml up -d n8n
+read -rs S && printf '%s' "$S" > compose/secrets/slack_signing_secret; unset S    # paste, Enter (nothing shows)
 ```
-The Signing Secret is in Slack: api.slack.com/apps, your app, **Basic Information**, **App Credentials**. While the file holds
-the `REPLACE_ME` placeholder every Slack request is refused, which is the safe default.
-
-**Spike (5 minutes, do it before building 14):** make a throwaway workflow: Manual Trigger, **Read/Write Files from Disk**
-(Operation *Read File(s) From Disk*, File(s) Selector `/files/slack_signing_secret`). Execute it. You must see one item with a
-binary field `data`. If you get an access error, send me the exact text; do not change `N8N_RESTRICT_FILE_ACCESS_TO`.
+The unit and SQL tests never need it. If you rotate the secret in Slack, change it in both places.
 
 ### 3. SQL: nothing to migrate
 The `approvals` table already exists. New query files (paste each into its Postgres node): `approval-request.sql`,
@@ -56,20 +49,16 @@ Purpose: say whether a request really came from Slack. Slack signs every request
 | # | Node | Type | Settings |
 |---|---|---|---|
 | 1 | `Execute Workflow Trigger` | Execute Workflow Trigger | Input data mode: *Define using fields below*. Fields (all String): `raw_body`, `timestamp`, `signature`, `now` (leave `now` empty, only tests use it) |
-| 2 | `Read secret file` | Read/Write Files from Disk | Operation *Read File(s) From Disk*, File(s) Selector `/files/slack_signing_secret` |
-| 3 | `Secret to text` | Extract From File | Operation *Extract From Text File*, Input Binary Field `data`, Destination Output Field `data` |
-| 4 | `Prepare` | Code, Run Once for All Items | paste `workflows/code/13-slack-verify-prepare.js` |
-| 5 | `HMAC` | Crypto | Action *Hmac*, Type *SHA256*, Value `{{ $json.base }}`, Property Name `computed`, Secret `{{ $json.secret }}`, Encoding *HEX* |
-| 6 | `Compare` | Code, Run Once for All Items | paste `workflows/code/14-slack-verify-compare.js` |
+| 2 | `Prepare` | Code, Run Once for All Items | paste `workflows/code/13-slack-verify-prepare.js` |
+| 3 | `HMAC` | Crypto | Credential `slack-signing-secret`, Action *Hmac*, Type *SHA256*, Value `{{ $json.base }}`, Property Name `computed`, Encoding *HEX* |
+| 4 | `Compare` | Code, Run Once for All Items | paste `workflows/code/14-slack-verify-compare.js` |
 
-It returns the usual envelope `{ ok, data, error }`. `error` is `secret_not_configured`, `empty_body`, `bad_timestamp`,
+It returns the usual envelope `{ ok, data, error }`. `error` is `empty_body`, `bad_timestamp`,
 `stale_timestamp` (older or newer than 5 minutes: a captured request cannot be replayed later), `bad_signature_format` or
 `bad_signature`.
 
-**Required workflow settings (three dots, Settings):** *Save successful production executions* = **Do not save**, *Save failed
-production executions* = **Do not save**, *Save execution progress* off, *Save manual executions* off. The secret passes
-through the node outputs, and saved executions are stored in the database where anyone with editor access can read them. If
-you ever need to debug, turn saving on for a moment, then delete those executions.
+Nothing secret passes through this workflow's node outputs (the credential is read by the HMAC node itself), so its executions
+can be saved normally.
 
 ## `07 approval-callback`
 
@@ -203,10 +192,10 @@ credential token.
 ```bash
 tests/run.sh unit         # slack.test.js (signature, replay, tampering, click and command parsing), notify-approval.test.js
 tests/run.sh sql          # phase5.sh: approval request, decide (race), approved path of action-request, sweep, stale
-tests/run.sh integration  # phase5-approval.sh, needs workflows 01 to 15 active and the real signing secret in the file
+tests/run.sh integration  # phase5-approval.sh, needs workflows 01 to 15 active and the test copy of the signing secret
 ```
-The integration script signs its requests with the same file n8n reads, so it fails early with a clear message when the
-secret is still the placeholder. It uses a dry run, the fake workload `kr-test-app` and fake Slack user IDs, saves the policy
+The integration script signs its requests with the test copy of the secret, so it fails early with a clear message when the
+file still holds the placeholder. It uses a dry run, the fake workload `kr-test-app` and fake Slack user IDs, saves the policy
 first and puts it back at the end, and posts real messages to your Slack channel.
 
 ## Live test with a real restart (manual, not in `tests/run.sh`)
@@ -217,10 +206,8 @@ Only after the tests above are green, the chaos app is running in `workloads`, a
 4. Put `dry_run` back to `true` and the mode back to what you want, then `bash scripts/policy-seed.sh`.
 
 ## First-run checks (n8n 2.45.3, not run yet)
-1. The spike above: `Read/Write Files from Disk` can read `/files/slack_signing_secret`.
-2. In `07` with Raw Body on, the request body arrives as binary field `data` and `Extract From File` turns it into text. If the binary field has another name, use that name in `Raw body to text` and in `Execute Workflow` fields. The text must be byte-for-byte what Slack sent (no re-encoding), or every signature fails.
-3. The header names are lowercase in `$('Webhook').item.json.headers`.
-4. The `HMAC` node's settings (Action Hmac, SHA256, Secret field, HEX) produce a 64-character lowercase string in `computed`.
-5. A workflow that has already answered with `Respond to Webhook` keeps running its next nodes.
-6. A click on **Approve** with the placeholder secret returns 401 and the buttons do nothing (expected). With the real secret the message changes within a few seconds.
-7. `14`'s executions are not listed after a run (the Do-not-save settings took effect).
+1. In `07` with Raw Body on, the request body arrives as binary field `data` and `Extract From File` turns it into text. If the binary field has another name, use that name in `Raw body to text`. The text must be byte-for-byte what Slack sent (no re-encoding), or every signature fails.
+2. The header names are lowercase in `$('Webhook').item.json.headers`.
+3. The `HMAC` node (credential, Hmac, SHA256, HEX) puts a 64-character lowercase string in `computed`.
+4. A workflow that has already answered with `Respond to Webhook` keeps running its next nodes.
+5. A click on **Approve** with a wrong secret in the credential returns 401 and the buttons do nothing (expected). With the right secret the message changes within a few seconds.

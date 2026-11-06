@@ -30,8 +30,9 @@ require_n8n() {
 }
 
 # ---- Slack requests (Phase 5) ----------------------------------------------------------------------------------------
-#   KR_SLACK_SECRET_FILE   default compose/secrets/slack_signing_secret: the same file n8n reads. The tests sign with it,
-#                          exactly as Slack does, so they need the real value (not the REPLACE_ME placeholder).
+#   KR_SLACK_SECRET_FILE   default compose/secrets/slack_signing_secret: a test copy of the signing secret (n8n keeps its own
+#                          copy in the Crypto credential of workflow 14). The tests sign with it, exactly as Slack does, so it
+#                          must hold the same value as that credential (not the REPLACE_ME placeholder).
 SLACK_SECRET_FILE="${KR_SLACK_SECRET_FILE:-$KR_ROOT/compose/secrets/slack_signing_secret}"
 SLACK_BODY_FILE="${TMPDIR:-/tmp}/kr-slack-response.$$"
 

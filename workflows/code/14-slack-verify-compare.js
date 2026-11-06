@@ -1,7 +1,7 @@
 // Code node "Compare"  |  Mode: Run Once for All Items  |  Language: JavaScript
 // Workflow 14 slack-verify. Step 2 of 2: compare the signature Slack sent with the one the Crypto node computed.
 // Input : the Crypto node (property `computed` = hex HMAC SHA256) and the node "Prepare" (ok, error, signature).
-// Output: the workflow envelope { ok, data, error }. error is one of secret_not_configured, empty_body, bad_timestamp,
+// Output: the workflow envelope { ok, data, error }. error is one of empty_body, bad_timestamp,
 //         stale_timestamp, bad_signature_format (from Prepare) or bad_signature.
 // The comparison looks at every character whatever the first difference is (no early exit), so its duration does not
 // tell an attacker how much of a guessed signature was right.
