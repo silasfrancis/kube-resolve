@@ -1,0 +1,5 @@
+{
+  "synthetic": true,
+  "model": "synthetic (hand-written)",
+  "text": "{\"diagnosis\": \"The container cannot be created because of its configuration, most likely a missing secret or key.\", \"category\": \"config\", \"confidence\": \"high\", \"evidence_refs\": [\"ev_313\", \"ev_301\", \"ev_302\"], \"proposed_action\": \"none\", \"params\": {}, \"reasoning_summary\": \"The container status reports a configuration error before the process starts. Restarting cannot fix a missing secret. A person should check the referenced secret and key.\"}"
+}

@@ -63,6 +63,23 @@ approvals:
 escalation:
   stale_minutes: 20
 
+# Phase 6: the AI step (workflow 04 ai-analyze, Gemini). The AI recommends, nothing here lets it decide.
+#   mode advisory: the AI's diagnosis is shown in Slack and can only make things safer (its category can block an action,
+#                  and a disagreement turns an automatic action into one that needs approval).
+#   mode propose : additionally, when alert_actions has no action for the alert type, the AI may propose one. A proposal
+#                  from the AI is never automatic: it always goes to a person for approval, and every guard still applies.
+# min_confidence: an analysis below this level is shown but ignored by policy. The limits are checked in the database
+# before every call, so the free tier is not hit by a burst of incidents (placeholders: set them from your own AI Studio
+# rate-limit page). `model` is also what the Gemini node of 04 must use. Remove this whole heading to switch the AI off.
+ai:
+  enabled: true
+  mode: advisory
+  model: gemini-2.5-flash
+  min_confidence: medium
+  max_calls_per_minute: 4
+  max_calls_per_day: 50
+  max_evidence_chars: 24000
+
 # Documentation of the hard rule. The validator rejects any action outside the four allowlisted ones, so these
 # can never be added by editing `actions`.
 never_automate:

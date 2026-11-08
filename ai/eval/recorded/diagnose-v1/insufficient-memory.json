@@ -1,0 +1,5 @@
+{
+  "synthetic": true,
+  "model": "synthetic (hand-written)",
+  "text": "{\"diagnosis\": \"The pod is Pending because no node has enough free memory for its request.\", \"category\": \"scheduling\", \"confidence\": \"high\", \"evidence_refs\": [\"ev_412\", \"ev_401\", \"ev_402\"], \"proposed_action\": \"none\", \"params\": {}, \"reasoning_summary\": \"The scheduler events and the pod condition both say insufficient memory on all nodes, and one node is not Ready. Free capacity or add a node.\"}"
+}

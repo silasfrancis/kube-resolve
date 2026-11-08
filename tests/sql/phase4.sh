@@ -262,7 +262,7 @@ expect "a resolved incident is not escalated"   "$(run escalate.sql 'bigint, tex
 section "notify-load.sql: decision and action"
 fire n1 >/dev/null; IDN=$(idof n1)
 row=$(run notify-load.sql bigint "$IDN")
-[[ $row == *"||0||||summary for n1" ]] && pass "no hints, decision or action: empty columns, summary still last" || fail "empty columns" "$row"
+[[ $row == *"||0|||||summary for n1" ]] && pass "no hints, decision or action: empty columns, summary still last" || fail "empty columns" "$row"
 db "UPDATE incidents SET status='investigating' WHERE id=$IDN;" >/dev/null
 run decision-record.sql 'bigint, text' "$IDN, '{\"decision\":\"notify_only\",\"reasons\":[{\"code\":\"cooldown\",\"detail\":\"d\"}]}'" >/dev/null
 db "INSERT INTO actions (incident_id, cluster, namespace, workload, action_type, status, dry_run, skipped_reason) VALUES ($IDN,'kube-resolve','$NS','$WL','restart','skipped',false,'cooldown');" >/dev/null
@@ -274,10 +274,10 @@ db "DELETE FROM policy_config;" >/dev/null
 SEED=$(python3 "$KR_ROOT/scripts/policy.py" sql) || { fail "policy.py sql ran" "needs python3 and PyYAML"; SEED=""; }
 if [[ -n $SEED ]]; then
   printf '%s\n' "$SEED" | kr_psql >/dev/null 2>&1
-  expect "seed creates all 9 keys"              "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "9"
+  expect "seed creates all 10 keys"              "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "10"
   expect "seed value is the file's value"       "$(one "SELECT value->'restart'->>'cooldown_minutes' FROM policy_config WHERE app='kube-resolve' AND key='actions'")" "15"
   printf '%s\n' "$SEED" | kr_psql >/dev/null 2>&1
-  expect "seeding twice keeps 9 keys"           "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "9"
+  expect "seeding twice keeps 10 keys"           "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "10"
   setpol actions '{"restart": {"cooldown_minutes": 999}}'
   setpol kill_switch '{"enabled": true, "reason": "operator"}'
   printf '%s\n' "$SEED" | kr_psql >/dev/null 2>&1
@@ -319,7 +319,7 @@ section "policy seed: two applications, stale headings, protected keys"
 db "DELETE FROM policy_config;" >/dev/null
 python3 "$KR_ROOT/scripts/policy.py" sql | kr_psql >/dev/null 2>&1
 python3 "$KR_ROOT/scripts/policy.py" sql --app demo --schema "$DEMO/schema.json" "$DEMO/policy.yaml" | kr_psql >/dev/null 2>&1
-expect "kube-resolve has 9 rows"                       "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "9"
+expect "kube-resolve has 10 rows"                       "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "10"
 expect "demo has 4 rows"                               "$(one "SELECT count(*) FROM policy_config WHERE app='demo'")" "4"
 POL_APP=kube-resolve setpol stale_heading '{"gone": true}'
 POL_APP=demo setpol stale_heading '{"gone": true}'
@@ -333,7 +333,7 @@ expect "demo's own protected key is untouched too"         "$(one "SELECT value-
 python3 "$KR_ROOT/scripts/policy.py" sql --app demo --schema "$DEMO/schema.json" "$DEMO/policy.yaml" | kr_psql >/dev/null 2>&1
 expect "re-seeding demo removes demo's stale heading"      "$(one "SELECT count(*) FROM policy_config WHERE app='demo' AND key='stale_heading'")" "0"
 expect "demo's protected key is still kept (pause)"        "$(one "SELECT value->>'enabled' FROM policy_config WHERE app='demo' AND key='pause'")" "true"
-expect "kube-resolve still has 9 rows"                     "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "9"
+expect "kube-resolve still has 10 rows"                     "$(one "SELECT count(*) FROM policy_config WHERE app='kube-resolve'")" "10"
 expect "the protected key is never deleted even if absent from the file's keys" "$(db "DELETE FROM policy_config WHERE app='demo' AND key='pause'" >/dev/null; python3 "$KR_ROOT/scripts/policy.py" sql --app demo --schema "$DEMO/schema.json" "$DEMO/policy.yaml" | kr_psql >/dev/null 2>&1; one "SELECT value->>'enabled' FROM policy_config WHERE app='demo' AND key='pause'")" "false"
 db "DELETE FROM policy_config;" >/dev/null
 

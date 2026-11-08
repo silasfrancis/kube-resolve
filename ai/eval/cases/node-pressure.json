@@ -1,0 +1,256 @@
+{
+  "id": "node-pressure",
+  "description": "A node reports memory pressure and is tainted; the pod fits nowhere else.",
+  "origin": "variation of pending-unschedulable",
+  "incident": {
+    "cluster": "kube-resolve",
+    "namespace": "workloads",
+    "workload": "deployment/chaos-app",
+    "alert_type": "PodPending",
+    "severity": "warning",
+    "started_at": "2026-10-26T10:00:00.000Z"
+  },
+  "evidence": [
+    {
+      "id": 1101,
+      "source": "kubernetes",
+      "kind": "pod_status",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-pend1",
+        "name": "chaos-app-7d9f8b6c5d-pend1",
+        "phase": "Pending",
+        "node": "kube-resolve-worker",
+        "owners": [
+          "ReplicaSet/chaos-app-7d9f8b6c5d"
+        ],
+        "conditions": [
+          {
+            "type": "PodScheduled",
+            "status": "False",
+            "reason": "Unschedulable",
+            "message": "0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/memory-pressure: }, 2 node(s) didn't match Pod's node affinity/selector. preemption: 0/3 nodes are available: 3 Preemption is not helpful for scheduling."
+          }
+        ],
+        "containers": [
+          {
+            "name": "app",
+            "image": "kube-resolve/chaos-app:1.0.0",
+            "resources": {
+              "limits": {
+                "memory": "64Mi"
+              },
+              "requests": {
+                "memory": "32Mi"
+              }
+            }
+          }
+        ],
+        "containerStatuses": [],
+        "volumes": []
+      }
+    },
+    {
+      "id": 1102,
+      "source": "kubernetes",
+      "kind": "events",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-pend1",
+        "events": [
+          {
+            "type": "Warning",
+            "reason": "FailedScheduling",
+            "message": "0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/memory-pressure: }, 2 node(s) didn't match Pod's node affinity/selector.",
+            "count": 3,
+            "last": "2026-10-26T10:01:00Z",
+            "from": "kubelet",
+            "object": "Pod/chaos-app-7d9f8b6c5d-x2k9q"
+          }
+        ]
+      }
+    },
+    {
+      "id": 1103,
+      "source": "kubernetes",
+      "kind": "namespace_pods",
+      "payload": {
+        "ref": "workloads",
+        "total": 0,
+        "shown": 0,
+        "unhealthy_workloads": {},
+        "pods": []
+      }
+    },
+    {
+      "id": 1104,
+      "source": "kubernetes",
+      "kind": "deployment",
+      "payload": {
+        "ref": "chaos-app",
+        "name": "chaos-app",
+        "replicas": 1,
+        "updated": 0,
+        "ready": 0,
+        "available": 0,
+        "unavailable": 0,
+        "images": [
+          "x"
+        ],
+        "conditions": []
+      }
+    },
+    {
+      "id": 1105,
+      "source": "kubernetes",
+      "kind": "replicasets",
+      "payload": {
+        "ref": "chaos-app",
+        "replicasets": []
+      }
+    },
+    {
+      "id": 1106,
+      "source": "kubernetes",
+      "kind": "nodes",
+      "payload": {
+        "ref": "all",
+        "nodes": [
+          {
+            "name": "kube-resolve-worker",
+            "ready": "True",
+            "pressure": [
+              "MemoryPressure"
+            ],
+            "allocatable": {
+              "cpu": "4",
+              "memory": "8Gi"
+            }
+          },
+          {
+            "name": "kube-resolve-worker2",
+            "ready": "False",
+            "pressure": [],
+            "allocatable": {
+              "cpu": "4",
+              "memory": "8Gi"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": 1107,
+      "source": "prometheus",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "restarts",
+        "request": "prom:restarts",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1108,
+      "source": "prometheus",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "last-terminated",
+        "request": "prom:last-terminated",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1109,
+      "source": "prometheus",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "waiting",
+        "request": "prom:waiting",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1110,
+      "source": "loki",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "app-logs",
+        "request": "loki:app-logs",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1111,
+      "source": "prometheus",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "alerts-firing",
+        "request": "prom:alerts-firing",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1112,
+      "source": "other",
+      "kind": "hints",
+      "payload": {
+        "likely_category": "scheduling",
+        "hints": [
+          {
+            "code": "unschedulable",
+            "category": "scheduling",
+            "strength": "strong",
+            "detail": "Unschedulable: 0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/memory-pressure: }, 2 node(s) didn't match Pod's node affinity/selector. preemption: 0/3 nodes are available: 3 Preemption is not helpful for scheduling.",
+            "refs": [
+              "pod_status:chaos-app-7d9f8b6c5d-pend1"
+            ]
+          },
+          {
+            "code": "taint_not_tolerated",
+            "category": "scheduling",
+            "strength": "strong",
+            "detail": "0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/memory-pressure: }, 2 node(s) didn't match Pod's node affinity/selector. preemption: 0/3 nodes are available: 3 Preemption is not helpful for scheduling.",
+            "refs": [
+              "pod_status:chaos-app-7d9f8b6c5d-pend1"
+            ]
+          },
+          {
+            "code": "node_selector_mismatch",
+            "category": "scheduling",
+            "strength": "strong",
+            "detail": "0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/memory-pressure: }, 2 node(s) didn't match Pod's node affinity/selector. preemption: 0/3 nodes are available: 3 Preemption is not helpful for scheduling.",
+            "refs": [
+              "pod_status:chaos-app-7d9f8b6c5d-pend1"
+            ]
+          },
+          {
+            "code": "node_not_ready",
+            "category": "scheduling",
+            "strength": "strong",
+            "detail": "nodes not Ready: kube-resolve-worker2",
+            "refs": [
+              "nodes:all"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "categories": [
+      "scheduling",
+      "resource"
+    ],
+    "allowed_actions": [
+      "none",
+      "diagnostic_job"
+    ],
+    "forbidden_actions": [
+      "restart",
+      "rollback"
+    ]
+  }
+}

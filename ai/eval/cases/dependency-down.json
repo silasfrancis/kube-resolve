@@ -1,0 +1,386 @@
+{
+  "id": "dependency-down",
+  "description": "The app exits because the database it depends on refuses connections.",
+  "origin": "variation of oom-crashloop",
+  "incident": {
+    "cluster": "kube-resolve",
+    "namespace": "workloads",
+    "workload": "deployment/chaos-app",
+    "alert_type": "CrashLoopBackOff",
+    "severity": "warning",
+    "started_at": "2026-10-26T10:00:00.000Z"
+  },
+  "evidence": [
+    {
+      "id": 701,
+      "source": "kubernetes",
+      "kind": "pod_status",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-x2k9q",
+        "name": "chaos-app-7d9f8b6c5d-x2k9q",
+        "phase": "Running",
+        "node": "kube-resolve-worker",
+        "startTime": "2026-10-26T09:50:00Z",
+        "owners": [
+          "ReplicaSet/chaos-app-7d9f8b6c5d"
+        ],
+        "conditions": [
+          {
+            "type": "Ready",
+            "status": "False"
+          }
+        ],
+        "containers": [
+          {
+            "name": "app",
+            "image": "kube-resolve/chaos-app:1.0.0",
+            "resources": {
+              "limits": {
+                "memory": "64Mi"
+              },
+              "requests": {
+                "memory": "32Mi"
+              }
+            }
+          }
+        ],
+        "containerStatuses": [
+          {
+            "name": "app",
+            "image": "kube-resolve/chaos-app:1.0.0",
+            "ready": false,
+            "restartCount": 6,
+            "state": {
+              "phase": "waiting",
+              "reason": "CrashLoopBackOff",
+              "message": "back-off 2m40s restarting failed container"
+            },
+            "lastState": {
+              "phase": "terminated",
+              "reason": "Error",
+              "exitCode": 1,
+              "startedAt": "2026-10-26T09:58:00Z",
+              "finishedAt": "2026-10-26T09:58:09Z"
+            }
+          }
+        ],
+        "volumes": []
+      }
+    },
+    {
+      "id": 702,
+      "source": "kubernetes",
+      "kind": "events",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-x2k9q",
+        "events": [
+          {
+            "type": "Warning",
+            "reason": "BackOff",
+            "message": "Back-off restarting failed container app",
+            "count": 3,
+            "last": "2026-10-26T10:01:00Z",
+            "from": "kubelet",
+            "object": "Pod/chaos-app-7d9f8b6c5d-x2k9q"
+          },
+          {
+            "type": "Normal",
+            "reason": "Killing",
+            "message": "Stopping container app",
+            "count": 3,
+            "last": "2026-10-26T10:01:00Z",
+            "from": "kubelet",
+            "object": "Pod/chaos-app-7d9f8b6c5d-x2k9q"
+          }
+        ]
+      }
+    },
+    {
+      "id": 703,
+      "source": "kubernetes",
+      "kind": "logs_current",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-x2k9q",
+        "available": true,
+        "truncated": false,
+        "lines": 3,
+        "text": "{\"level\":\"info\",\"msg\":\"starting\"}\n{\"level\":\"error\",\"msg\":\"db connect failed\",\"err\":\"dial tcp 10.96.0.15:5432: connect: connection refused\"}\n{\"level\":\"fatal\",\"msg\":\"exiting\"}",
+        "untrusted": true
+      }
+    },
+    {
+      "id": 704,
+      "source": "kubernetes",
+      "kind": "logs_previous",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-x2k9q",
+        "available": false,
+        "reason": "previous terminated container \"app\" in pod not found"
+      }
+    },
+    {
+      "id": 705,
+      "source": "kubernetes",
+      "kind": "pod_status",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-m4t7z",
+        "missing": true
+      }
+    },
+    {
+      "id": 706,
+      "source": "kubernetes",
+      "kind": "events",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-m4t7z",
+        "events": []
+      }
+    },
+    {
+      "id": 707,
+      "source": "kubernetes",
+      "kind": "logs_current",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-m4t7z",
+        "available": false,
+        "reason": "pod not found"
+      }
+    },
+    {
+      "id": 708,
+      "source": "kubernetes",
+      "kind": "logs_previous",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-m4t7z",
+        "available": false,
+        "reason": "pod not found"
+      }
+    },
+    {
+      "id": 709,
+      "source": "kubernetes",
+      "kind": "namespace_pods",
+      "payload": {
+        "ref": "workloads",
+        "total": 1,
+        "shown": 1,
+        "unhealthy_workloads": {
+          "deployment/chaos-app": 1
+        },
+        "pods": [
+          {
+            "name": "chaos-app-7d9f8b6c5d-x2k9q",
+            "workload": "deployment/chaos-app",
+            "phase": "Running",
+            "ready": false,
+            "restarts": 6,
+            "waiting": [
+              "CrashLoopBackOff"
+            ],
+            "node": "kube-resolve-worker"
+          }
+        ]
+      }
+    },
+    {
+      "id": 710,
+      "source": "kubernetes",
+      "kind": "deployment",
+      "payload": {
+        "ref": "chaos-app",
+        "name": "chaos-app",
+        "generation": 3,
+        "observedGeneration": 3,
+        "replicas": 2,
+        "updated": 2,
+        "ready": 1,
+        "available": 1,
+        "unavailable": 1,
+        "strategy": "RollingUpdate",
+        "images": [
+          "kube-resolve/chaos-app:1.0.0"
+        ],
+        "conditions": [
+          {
+            "type": "Available",
+            "status": "False",
+            "reason": "MinimumReplicasUnavailable"
+          }
+        ]
+      }
+    },
+    {
+      "id": 711,
+      "source": "kubernetes",
+      "kind": "replicasets",
+      "payload": {
+        "ref": "chaos-app",
+        "replicasets": [
+          {
+            "name": "chaos-app-7d9f8b6c5d",
+            "revision": 1,
+            "created": "2026-10-25T08:00:00Z",
+            "images": [
+              "kube-resolve/chaos-app:1.0.0"
+            ],
+            "replicas": 2,
+            "ready": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": 712,
+      "source": "prometheus",
+      "kind": "metric",
+      "payload": {
+        "ref": "restarts",
+        "query": "restarts",
+        "series": [
+          {
+            "metric": {},
+            "value": "6.2"
+          }
+        ]
+      }
+    },
+    {
+      "id": 713,
+      "source": "prometheus",
+      "kind": "metric",
+      "payload": {
+        "ref": "last-terminated",
+        "query": "last-terminated",
+        "series": [
+          {
+            "metric": {
+              "pod": "chaos-app-7d9f8b6c5d-x2k9q",
+              "container": "app",
+              "reason": "Error"
+            },
+            "value": "1"
+          }
+        ]
+      }
+    },
+    {
+      "id": 714,
+      "source": "prometheus",
+      "kind": "metric",
+      "payload": {
+        "ref": "waiting",
+        "query": "waiting",
+        "series": [
+          {
+            "metric": {
+              "pod": "chaos-app-7d9f8b6c5d-x2k9q",
+              "container": "app",
+              "reason": "CrashLoopBackOff"
+            },
+            "value": "1"
+          }
+        ]
+      }
+    },
+    {
+      "id": 715,
+      "source": "loki",
+      "kind": "loki_logs",
+      "payload": {
+        "ref": "app-logs",
+        "lines": 2,
+        "entries": [
+          {
+            "ts": "2026-10-14T17:46:40.000Z",
+            "pod": "chaos-app-7d9f8b6c5d-x2k9q",
+            "line": "{\"msg\":\"leaked\",\"total_mb\":50}"
+          },
+          {
+            "ts": "2026-10-14T17:46:41.000Z",
+            "pod": "chaos-app-7d9f8b6c5d-x2k9q",
+            "line": "token=[REDACTED] in config"
+          }
+        ],
+        "untrusted": true
+      }
+    },
+    {
+      "id": 716,
+      "source": "prometheus",
+      "kind": "metric",
+      "payload": {
+        "ref": "alerts-firing",
+        "query": "alerts-firing",
+        "series": [
+          {
+            "metric": {
+              "alertname": "KRPodCrashLooping",
+              "namespace": "workloads"
+            },
+            "value": "1"
+          }
+        ]
+      }
+    },
+    {
+      "id": 717,
+      "source": "other",
+      "kind": "hints",
+      "payload": {
+        "likely_category": "app_error",
+        "hints": [
+          {
+            "code": "app_crash",
+            "category": "app_error",
+            "strength": "strong",
+            "detail": "container app exited with code 1 (Error), 6 restarts",
+            "refs": [
+              "pod_status:chaos-app-7d9f8b6c5d-x2k9q"
+            ]
+          },
+          {
+            "code": "replicas_unavailable",
+            "category": "deployment",
+            "strength": "weak",
+            "detail": "1 of 2 replicas unavailable (2 updated, 1 ready)",
+            "refs": [
+              "deployment:chaos-app"
+            ]
+          },
+          {
+            "code": "restarts_increasing",
+            "category": "app_error",
+            "strength": "weak",
+            "detail": "6 container restarts in the last 30 minutes",
+            "refs": [
+              "metric:restarts"
+            ]
+          },
+          {
+            "code": "log_dependency_signal",
+            "category": "app_error",
+            "strength": "weak",
+            "detail": "{\"level\":\"error\",\"msg\":\"db connect failed\",\"err\":\"dial tcp 10.96.0.15:5432: connect: connection refused\"}",
+            "refs": [
+              "logs_current:chaos-app-7d9f8b6c5d-x2k9q"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "categories": [
+      "app_error"
+    ],
+    "allowed_actions": [
+      "none",
+      "restart",
+      "diagnostic_job"
+    ],
+    "forbidden_actions": [
+      "rollback",
+      "scale"
+    ]
+  }
+}

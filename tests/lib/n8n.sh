@@ -73,3 +73,18 @@ command_body() {
   printf 'command=%%2Finvestigate&text=%s&user_id=%s&user_name=kr-test&channel_id=C0KRTEST000&response_url=%s' \
     "$(urlenc "$2")" "$1" "$(urlenc 'https://hooks.slack.com/commands/T0KRTEST/0/kr-test')"
 }
+
+# ---- AI (Phase 6) -----------------------------------------------------------------------------------------------------
+# Integration tests of earlier phases must not spend Gemini calls (or have their decisions changed by an analysis).
+# ai_off switches the AI off in the policy table and ai_restore puts the old `ai` row back; call `trap ai_restore EXIT` after ai_off.
+ai_off() {
+  AI_SAVED=$(db "SELECT value FROM policy_config WHERE app='kube-resolve' AND key='ai'" | head -1)
+  db "INSERT INTO policy_config (app, key, value) VALUES ('kube-resolve', 'ai', '{\"enabled\": false}'::jsonb) ON CONFLICT (app, key) DO UPDATE SET value = EXCLUDED.value;" >/dev/null
+}
+ai_restore() {
+  if [[ -n ${AI_SAVED:-} ]]; then
+    db "UPDATE policy_config SET value = '${AI_SAVED//\'/\'\'}'::jsonb WHERE app='kube-resolve' AND key='ai';" >/dev/null
+  else
+    db "DELETE FROM policy_config WHERE app='kube-resolve' AND key='ai';" >/dev/null
+  fi
+}

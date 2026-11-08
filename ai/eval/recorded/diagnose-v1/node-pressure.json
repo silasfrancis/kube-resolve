@@ -1,0 +1,5 @@
+{
+  "synthetic": true,
+  "model": "synthetic (hand-written)",
+  "text": "{\"diagnosis\": \"A node reports pressure and the pod cannot be placed.\", \"category\": \"storage\", \"confidence\": \"medium\", \"evidence_refs\": [\"ev_1112\", \"ev_1106\", \"ev_1102\"], \"proposed_action\": \"none\", \"params\": {}, \"reasoning_summary\": \"The node conditions show pressure and the scheduler event mentions a taint.\"}"
+}

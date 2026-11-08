@@ -1,0 +1,5 @@
+{
+  "synthetic": true,
+  "model": "synthetic (hand-written)",
+  "text": "{\"diagnosis\": \"The app exits because it cannot connect to its database (connection refused on port 5432).\", \"category\": \"app_error\", \"confidence\": \"medium\", \"evidence_refs\": [\"ev_717\", \"ev_701\", \"ev_704\"], \"proposed_action\": \"none\", \"params\": {}, \"reasoning_summary\": \"The previous logs show the connection refusal right before the exit with code 1. The fault is the dependency, not this workload. A restart will fail the same way until the database is back.\"}"
+}

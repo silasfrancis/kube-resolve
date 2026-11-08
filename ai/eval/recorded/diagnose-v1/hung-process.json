@@ -1,0 +1,5 @@
+{
+  "synthetic": true,
+  "model": "synthetic (hand-written)",
+  "text": "{\"diagnosis\": \"The process hangs on a lock, fails its liveness probes and is restarted by the kubelet.\", \"category\": \"app_error\", \"confidence\": \"medium\", \"evidence_refs\": [\"ev_817\", \"ev_802\", \"ev_803\"], \"proposed_action\": \"restart\", \"params\": {}, \"reasoning_summary\": \"Liveness probe timeouts and repeated lock-wait log lines suggest a hung process. No recent rollout or config change is visible, so a restart is a reasonable first step.\"}"
+}

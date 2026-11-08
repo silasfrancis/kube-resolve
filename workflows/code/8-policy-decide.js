@@ -2,10 +2,18 @@
 // Workflow 05 policy. Pure rules, no AI and no network: the same input always gives the same decision.
 // Input : the Postgres node "Load context" (sql/policy-context.sql) and the policy from workflow 13 config, node "Config"
 //         (its envelope: ok, data.policy). An optional `now` (ISO string) on the input item makes the cooldown testable.
-// Output: one item { incident_id, decision, proposed_action, action, params, dry_run, reasons }
+// Output: one item { incident_id, decision, proposed_action, action, params, dry_run, reasons, notes, source, ai }
 //   decision: auto_remediate | needs_approval | notify_only | escalate
 //   action  : the action to run (only set for auto_remediate and needs_approval)
 //   reasons : every rule that said no, as { code, detail }; empty when the action is allowed
+//   notes   : things that changed the decision without forbidding it (ai_disagrees, ai_proposal_needs_approval)
+//   source  : where the action came from, 'alert_actions' (policy.yaml) or 'ai' (a proposal; needs a person's approval)
+//   ai      : what the analysis was and whether it was used { status, used, category, confidence, proposed_action, relation }
+// AI (Phase 6, policy heading `ai`): the model only recommends. The analysis can make a decision SAFER, never freer:
+//   - its category can block an action (same list as the hints category: actions.<name>.blocked_categories);
+//   - when it disagrees with the proposed action, an automatic action becomes one that needs approval;
+//   - in mode `propose`, when alert_actions has no action for the alert type, it may propose one, and that always needs approval.
+//   An analysis is ignored (status shown, nothing changes) when it is not valid, or below ai.min_confidence. AI params are never used.
 // The rules live in policies/kube-resolve/policy.yaml. The database guards in sql/action-request.sql repeat the hard ones.
 const cfg = $('Config').first().json.data.policy;
 const inc = $input.first().json;
@@ -13,17 +21,48 @@ const now = inc.now ? Date.parse(inc.now) : Date.now();
 
 const reasons = [];
 const no = (code, detail) => reasons.push({ code, detail });
+const notes = [];
+const note = (code, detail) => notes.push({ code, detail });
 
 let hints = inc.hints;
 if (typeof hints === 'string') { try { hints = JSON.parse(hints); } catch (e) { hints = null; } }
 const category = (hints && hints.likely_category) || 'unknown';
 const topHint = hints && Array.isArray(hints.hints) && hints.hints[0] ? `${hints.hints[0].code}: ${hints.hints[0].detail}` : 'no specific finding';
 
+// ---- the AI analysis (see the header): decide first whether it may be used at all
+const ENUM = ['restart', 'scale', 'rollback', 'diagnostic_job'];
+const RANK = { low: 1, medium: 2, high: 3 };
+const aiCfg = cfg.ai || {};
+let an = inc.ai;
+if (typeof an === 'string') { try { an = JSON.parse(an); } catch (e) { an = null; } }
+const ai = { status: 'off', used: false, category: null, confidence: null, proposed_action: null, relation: 'none' };
+let aiOut = null;
+if (aiCfg.enabled === true) {
+  if (!an || !an.status) ai.status = 'not_run';
+  else if (an.status !== 'valid' || !an.output || typeof an.output !== 'object') ai.status = an.status === 'valid' ? 'invalid' : an.status;
+  else {
+    aiOut = an.output;
+    ai.category = aiOut.category || null; ai.confidence = aiOut.confidence || null; ai.proposed_action = aiOut.proposed_action || null;
+    if ((RANK[aiOut.confidence] || 0) < (RANK[aiCfg.min_confidence] || 2)) { ai.status = 'low_confidence'; aiOut = null; }
+    else { ai.status = 'valid'; ai.used = true; }
+  }
+}
+
 const ks = cfg.kill_switch || {};
 if (ks.enabled) no('kill_switch', ks.reason || 'the kill switch is on');
 if (!['investigating', 'analyzed'].includes(inc.status)) no('incident_not_open', `incident is ${inc.status}`);
 
-const proposed = (cfg.alert_actions || {})[inc.alert_type] || 'none';
+let proposed = (cfg.alert_actions || {})[inc.alert_type] || 'none';
+let source = 'alert_actions';
+// in mode propose the AI may fill a gap: an alert type with no action of its own. Only the four allowlisted actions qualify.
+if (proposed === 'none' && ai.used && aiCfg.mode === 'propose' && ENUM.includes(aiOut.proposed_action)) {
+  proposed = aiOut.proposed_action;
+  source = 'ai';
+}
+if (ai.used) {
+  const want = aiOut.proposed_action;
+  ai.relation = want === proposed ? 'agrees' : (want === 'none' ? 'says_none' : 'differs');
+}
 let act = null;
 if (proposed === 'none') {
   no('no_action_for_alert_type', `${inc.alert_type} has no automated action`);
@@ -38,6 +77,8 @@ if (proposed === 'none') {
   if (!String(inc.workload).startsWith('deployment/')) no('not_a_deployment', `${inc.workload} is not a Deployment`);
   if (act && (act.blocked_categories || []).includes(category)) {
     no('cause_not_fixable_by_action', `the diagnosis points to ${category} (${topHint}); ${proposed} does not fix that`);
+  } else if (act && ai.used && ai.category !== 'unknown' && (act.blocked_categories || []).includes(ai.category)) {
+    no('cause_not_fixable_by_action', `the AI diagnosis points to ${ai.category} (${ai.confidence} confidence); ${proposed} does not fix that`);
   }
   if (act) {
     const cooldownMs = Number(act.cooldown_minutes || 0) * 60000;
@@ -54,11 +95,24 @@ if (proposed === 'none') {
   }
 }
 
+// an AI proposal that policy refuses is recorded as such (this is what the eval counts as "blocked by policy")
+if (source === 'ai' && reasons.some((r) => !['kill_switch', 'incident_not_open'].includes(r.code))) {
+  no('ai_proposal_not_allowed', `the AI proposed ${proposed} but policy does not allow it (${reasons.map((r) => r.code).join(', ')})`);
+}
+
 let decision;
 const codes = reasons.map((r) => r.code);
 if (reasons.length === 0) {
   decision = act.mode === 'auto' ? 'auto_remediate' : act.mode === 'approval' ? 'needs_approval' : 'notify_only';
   if (decision === 'notify_only') no('mode_notify_only', `${proposed} is set to notify_only`);
+  // the model can only lower autonomy: a proposal it made itself, or an action it disagrees with, goes to a person
+  if (decision === 'auto_remediate' && source === 'ai') {
+    decision = 'needs_approval';
+    note('ai_proposal_needs_approval', `${proposed} was proposed by the AI, so a person has to approve it`);
+  } else if (decision === 'auto_remediate' && ai.relation !== 'agrees' && ai.used) {
+    decision = 'needs_approval';
+    note('ai_disagrees', ai.relation === 'says_none' ? `the AI sees no safe action (${ai.category}, ${ai.confidence} confidence); a person has to approve ${proposed}` : `the AI suggests ${ai.proposed_action} instead of ${proposed}; a person has to approve ${proposed}`);
+  }
 } else if (codes.includes('max_attempts') && !codes.some((c) => c === 'kill_switch' || c === 'incident_not_open')) {
   decision = 'escalate';
 } else {
@@ -72,8 +126,11 @@ return [{
     decision,
     proposed_action: proposed,
     action: acting ? proposed : null,
-    params: {},
+    params: {},   // never taken from the AI; parameters for scale and the others arrive with their workflows (Phase 8)
     dry_run: (cfg.dry_run || {}).enabled !== false,
     reasons,
+    notes,
+    source,
+    ai,
   },
 }];

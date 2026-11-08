@@ -36,6 +36,7 @@ From your PC after `bash scripts/push-to-vm.sh`: `ssh -t oracle-vm 'cd kube-reso
 | `KR_WEBHOOK_TOKEN_FILE` | `compose/secrets/alertmanager_webhook_token` | the bearer token |
 | `KR_PSQL_CMD` | `docker compose ... exec -T postgres psql -U postgres -d incidents` | any command that reads SQL on stdin |
 | `KR_SKIP_SLACK` | unset | `1` skips checks that need a Slack message to have been posted |
+| `KR_SKIP_GEMINI` | unset | `1` skips the one scenario of `phase6-ai.sh` that calls Gemini for real (the integration tests of phases 2 to 5 switch the AI off themselves) |
 
 ## Safety
 - Every fixture uses the namespace `kr-test`. `reset_test_data` deletes **only** incidents with that namespace
@@ -64,9 +65,20 @@ From your PC after `bash scripts/push-to-vm.sh`: `ssh -t oracle-vm 'cd kube-reso
 | 5 | `unit/notify-approval.test.js` | the Approval section of the Slack message: buttons while pending, who decided, expired, no buttons once the incident moved on (10 tests) |
 | 5 | `sql/phase5.sh` | `approval-request`, `approval-decide` (every refusal, double click, 8-way approve/reject race), the approved path of `action-request` (one action per approval, dry run included, kill switch, cooldown and allowlist still apply, 8 parallel callers), `approval-sweep`, `stale-escalate`, `slack-user-allowed`, the approval column of `notify-load`, and `ingest-resolved` for an `analyzed` incident (101 checks) |
 | 5 | `integration/phase5-approval.sh` | bad, missing, stale and tampered signatures (401), unauthorized click, approve (dry run) with a replayed request, reject, a click after expiry, an alert that clears while waiting, the escalation timer (expired approval, stuck `verifying` incident), `/investigate` (approver, stranger, bad usage, duplicate). Needs a test copy of the real signing secret in `compose/secrets/slack_signing_secret`. Saves and restores `policy_config`; never changes the cluster |
+| 6 | `unit/ai.test.js` | `17-ai-build-prompt.js`, `18-ai-validate.js`, `19-ai-provider-error.js`: when Gemini is not called (off, no evidence, same evidence, per-minute and per-day limits), what is sent (ids, priority order, size budget, logs as untrusted data with `<` escaped so a log cannot close the tag, second redaction, sanitised labels), 30 ways an answer can be invalid, redaction of the stored answer, error classification; the prompt file, the schema, the validator constants and the three redaction lists are kept identical; the JS validator and the JSON schema are compared on a corpus (61 tests) |
+| 6 | `unit/policy-ai.test.js` | how `8-policy-decide.js` uses the analysis: ignored when off, invalid, unavailable or low confidence; the AI category can block but never unblock; disagreement turns automatic into approval; propose mode (always approval, every guard still applies, refusals recorded as `ai_proposal_not_allowed`); params never used (26 tests) |
+| 6 | `unit/notify-ai.test.js` | the AI hypothesis section of the Slack message (own section, labelled unverified, unavailable and invalid wording, escaping of model text, size cap) and the AI notes in the Decision section (12 tests) |
+| 6 | `unit/ai-eval.test.js` | `ai/eval/run.js`: the cases equal what the diagnose snippets produce, no secret in the cases, the committed recorded run and its pinned numbers, thresholds and exit codes, every metric with made-up answers (unsafe recommendation, unsafe automatic action, overconfidence, injection, invalid, unavailable), the Gemini call against a stub (key in a header, retries, errors) (21 tests) |
+| 6 | `sql/phase6.sh` | `ai-context` (evidence of the newest diagnose run only, 60-row cap, call counters that ignore our own refusals, newest valid analysis), `ai-analysis-insert` (all three statuses, NULL output, timeline event, unknown incident, bad status), and the `ai` column of `policy-context` and `notify-load` (35 checks) |
+| 6 | `integration/phase6-ai.sh` | AI off in policy, no `ai` heading, the local call limit stops a call while the incident is still analysed, and (unless `KR_SKIP_GEMINI=1`) one real Gemini call: row stored, refs are real evidence, decision records the analysis. Saves and restores `policy_config`; never changes the cluster |
 
 ## What was verified, and what was not
-- Phase 5: `unit` (163 tests) and `sql` (276 checks in four files) were run for real on Node 22 and Postgres 16 with your migrations.
+- Phase 6: `unit` (283 tests) and `sql` (311 checks in five files) were run for real on Node 22 and Postgres 16 with your migrations,
+  and the new tests were mutation-checked (each of 27 deliberate breakages of the snippets and queries made a test fail).
+  `integration/phase6-ai.sh` has only been syntax-checked: it needs your n8n with `04 ai-analyze` built and a Gemini credential.
+  The Gemini call in `ai/eval/run.js` was tested against a stub only; it has never talked to Google. The committed recorded answers in
+  `ai/eval/recorded/` are **hand-written**, so the eval numbers they give say nothing about Gemini until you run `task ai:eval:live`.
+- Phase 5 (before Phase 6): `unit` (163 tests) and `sql` (276 checks in four files) were run for real on Node 22 and Postgres 16 with your migrations.
   `integration/phase5-approval.sh` has only been syntax-checked: it needs your n8n with workflows 07, 11, 14 and 15 built, and
   the real Slack signing secret.
 - `unit` and `sql` were run for real (Node 22, Postgres 16, your migration).

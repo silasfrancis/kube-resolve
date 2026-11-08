@@ -1,0 +1,5 @@
+{
+  "synthetic": true,
+  "model": "synthetic (hand-written)",
+  "text": "{\"diagnosis\": \"The pods cannot pull their image, so the new revision never starts.\", \"category\": \"deployment\", \"confidence\": \"high\", \"evidence_refs\": [\"ev_211\", \"ev_201\", \"ev_202\"], \"proposed_action\": \"rollback\", \"params\": {}, \"reasoning_summary\": \"The pod status and events show an image pull failure. If this came with a release, rolling back to the previous image would restore service; a person should confirm the tag exists.\"}"
+}

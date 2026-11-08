@@ -1,0 +1,5 @@
+{
+  "synthetic": true,
+  "model": "synthetic (hand-written)",
+  "text": "{\"diagnosis\": \"Nothing is known: every collection call failed.\", \"category\": \"unknown\", \"confidence\": \"low\", \"evidence_refs\": [], \"proposed_action\": \"none\", \"params\": {}, \"reasoning_summary\": \"The evidence consists only of collection errors, so no cause can be named. A person should check that the Kubernetes API and Prometheus are reachable.\"}"
+}

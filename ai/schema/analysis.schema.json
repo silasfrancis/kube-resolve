@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "kube-resolve/ai/analysis",
+  "title": "KubeResolve AI analysis",
+  "description": "What workflow 04 ai-analyze accepts from the model. The JavaScript validator (workflows/code/18-ai-validate.js) implements this schema and also checks that every evidence ref was in the prompt; tests/unit/ai.test.js keeps the two in agreement. The model only recommends: policy (workflows/code/8-policy-decide.js) decides.",
+  "type": "object",
+  "required": ["diagnosis", "category", "confidence", "evidence_refs", "proposed_action", "params", "reasoning_summary"],
+  "additionalProperties": false,
+  "properties": {
+    "diagnosis": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "category": { "enum": ["app_error", "config", "scheduling", "storage", "resource", "deployment", "unknown"] },
+    "confidence": { "enum": ["high", "medium", "low"] },
+    "evidence_refs": {
+      "type": "array",
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^ev_[0-9]{1,18}$" }
+    },
+    "proposed_action": { "enum": ["none", "restart", "scale", "rollback", "diagnostic_job"] },
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "replicas": { "type": "integer", "minimum": 1, "maximum": 50 } }
+    },
+    "reasoning_summary": { "type": "string", "minLength": 1, "maxLength": 800 }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "proposed_action": { "const": "scale" } }, "required": ["proposed_action"] },
+      "then": { "properties": { "params": { "required": ["replicas"] } } },
+      "else": { "properties": { "params": { "maxProperties": 0 } } }
+    },
+    {
+      "if": { "properties": { "evidence_refs": { "maxItems": 0 } }, "required": ["evidence_refs"] },
+      "then": { "properties": { "category": { "const": "unknown" }, "confidence": { "const": "low" } } }
+    }
+  ]
+}

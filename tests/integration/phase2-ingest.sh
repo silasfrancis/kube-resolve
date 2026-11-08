@@ -6,6 +6,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 source "$KR_ROOT/tests/lib/n8n.sh"
 
 require_n8n || exit 2
+ai_off; trap ai_restore EXIT   # no Gemini calls in this phase's tests
 
 NS="$TEST_NS"
 OPEN="SELECT count(*) FROM incidents WHERE namespace='$NS' AND status <> 'resolved'"

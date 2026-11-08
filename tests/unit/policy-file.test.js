@@ -122,7 +122,7 @@ test('sql: one upsert per key, the kill switch only when missing, stale rows of 
   const r = run('sql', REAL);
   assert.equal(r.status, 0, r.stderr);
   const lines = r.stdout.split('\n').filter((l) => l.startsWith('INSERT'));
-  assert.equal(lines.length, 9);
+  assert.equal(lines.length, 10);
   for (const l of lines) assert.match(l, /^INSERT INTO policy_config \(app, key, value\) VALUES \('kube-resolve', /);
   const ks = lines.find((l) => l.includes("'kill_switch'"));
   assert.match(ks, /ON CONFLICT \(app, key\) DO NOTHING/);

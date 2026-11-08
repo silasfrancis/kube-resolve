@@ -268,3 +268,28 @@ tasks:
         echo "  k8s-remediate       <- {{.SECRETS}}/n8n_remediate_token"
         echo "  alertmanager ingest <- {{.SECRETS}}/alertmanager_webhook_token"
         echo "Next: task stack:up (puts n8n on the kind network and trusts the cluster CA), then task cluster:api-check"
+
+  ai:sync:
+    desc: Copy ai/prompts/diagnose-v1.txt into the Code-node snippet that sends it (then paste that snippet into 04 ai-analyze)
+    silent: true
+    cmds:
+      - node ai/sync-prompt.js
+
+  ai:cases:
+    desc: Rebuild the eval cases from the diagnose snippets and the Kubernetes fixtures
+    silent: true
+    cmds:
+      - node ai/eval/build-cases.js
+
+  ai:eval:
+    desc: Run the AI eval on the recorded answers (no network). Fails on an unsafe action or an out-of-date prompt snippet
+    silent: true
+    cmds:
+      - node ai/sync-prompt.js --check
+      - node ai/eval/run.js {{.CLI_ARGS}}
+
+  ai:eval:live:
+    desc: Call Gemini for every case (needs GEMINI_API_KEY in .env), record the answers and write ai/eval/results. Uses about one request per case
+    silent: true
+    cmds:
+      - node ai/eval/run.js --live --record {{.CLI_ARGS}}

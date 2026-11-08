@@ -5,7 +5,8 @@
 // that 03 diagnose stored), Decision (what 05 policy decided and why) and Action (what 08 remediate did).
 // Approval: while an approval is pending the message carries Approve and Reject buttons (action ids kr_approve and
 // kr_reject, value `<approval id>:<incident id>`; 07 approval-callback reads them); afterwards it says who decided.
-// The AI section stays a placeholder until Phase 6.
+// AI (Phase 6): its own section, separate from the evidence, always labelled as unverified. When the model could not be used the
+// message says so and the deterministic findings above are all there is.
 const SLACK_CHANNEL_ID = 'C0000000000';        // REPLACE with the channel ID (not the name); later from workflow 13
 const GRAFANA_URL = 'http://localhost:3000';   // REPLACE; reach Grafana by port-forward unless you expose it
 
@@ -47,6 +48,26 @@ if (hints.length) {
 } else if (i.status === 'investigating') {
   blocks.push({ type: 'section', text: { type: 'mrkdwn', text: '*Evidence*\nInvestigating...' } });
 }
+// AI hypothesis: what the model thought, clearly apart from the observed evidence. Never trusted as fact.
+let an = i.ai;
+if (typeof an === 'string') { try { an = JSON.parse(an); } catch (e) { an = null; } }
+const REASONS = { rate_limited: 'rate limited by Gemini', rate_limited_local: 'the local call limit was reached', timeout: 'Gemini timed out',
+  auth_error: 'the Gemini credential was refused', provider_unavailable: 'Gemini was unavailable', provider_error: 'Gemini returned an error' };
+let aiContext = 'AI analysis not run yet';
+if (an && an.status === 'valid' && an.output && typeof an.output === 'object') {
+  const o = an.output;
+  const refs = Array.isArray(o.evidence_refs) && o.evidence_refs.length ? `\nBased on: ${o.evidence_refs.slice(0, 8).map((r) => esc(r)).join(', ')}` : '';
+  const suggest = o.proposed_action && o.proposed_action !== 'none' ? `\nSuggests: ${esc(o.proposed_action)} (policy decides, the AI never acts)` : '\nSuggests: no action';
+  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: (`*AI hypothesis* (${esc(an.model)}, not verified)\n${esc(o.diagnosis).slice(0, 500)}\n` +
+    `Category: ${esc(o.category)}, confidence: ${esc(o.confidence)}${suggest}${refs}\n_${esc(o.reasoning_summary).slice(0, 600)}_`).slice(0, 2900) } });
+  aiContext = `AI: ${esc(o.category)}, ${esc(o.confidence)} confidence`;
+} else if (an && an.status === 'unavailable') {
+  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*AI hypothesis*\nNot available (${esc(REASONS[an.reason] || 'the analysis could not be made')}). The findings above come from direct checks only.` } });
+  aiContext = 'AI unavailable';
+} else if (an && an.status === 'invalid') {
+  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: '*AI hypothesis*\nThe AI answer failed validation and was not used. The findings above come from direct checks only.' } });
+  aiContext = 'AI answer rejected';
+}
 // Decision: the policy's answer and, when it said no, every reason.
 let dp = i.decision;
 if (typeof dp === 'string') { try { dp = JSON.parse(dp); } catch (e) { dp = null; } }
@@ -54,7 +75,9 @@ if (dp && dp.decision) {
   const WORDS = { auto_remediate: 'automatic action allowed', needs_approval: 'needs approval', notify_only: 'notify only', escalate: 'escalated to a human' };
   const act = dp.action ? ` (${esc(dp.action)}${dp.dry_run ? ', dry run' : ''})` : '';
   const why = Array.isArray(dp.reasons) ? dp.reasons.slice(0, 3).map((r) => `\n\u2022 \`${esc(r.code)}\`: ${esc(r.detail).slice(0, 200)}`).join('') : '';
-  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Decision*\n${esc(WORDS[dp.decision] || dp.decision)}${act}${why}`.slice(0, 2900) } });
+  const notes = Array.isArray(dp.notes) ? dp.notes.slice(0, 2).map((r) => `\n\u2022 \`${esc(r.code)}\`: ${esc(r.detail).slice(0, 200)}`).join('') : '';
+  const from = dp.source === 'ai' && dp.action ? ' (proposed by the AI)' : '';
+  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Decision*\n${esc(WORDS[dp.decision] || dp.decision)}${act}${from}${why}${notes}`.slice(0, 2900) } });
 }
 // Approval: buttons while pending, then who decided (or that it expired). The message is rebuilt from the database every time,
 // so it always shows the current state, whoever clicked.
@@ -98,7 +121,9 @@ if (la && la.action_type) {
   const skipped = la.skipped_reason ? `: ${esc(la.skipped_reason)}` : '';
   blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Action*\n${esc(la.action_type)} ${esc(la.status)}${skipped}${dry}` } });
 }
-blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: `<${GRAFANA_URL}|Grafana> | cluster ${esc(i.cluster)} | AI analysis not run yet` }] });
+// without an analysis, the policy decision says why there is none (off in policy, or never run)
+if (!an && dp && dp.ai) aiContext = dp.ai.status === 'off' ? 'AI off' : dp.ai.status === 'not_run' ? 'AI did not run' : aiContext;
+blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: `<${GRAFANA_URL}|Grafana> | cluster ${esc(i.cluster)} | ${aiContext}` }] });
 
 return {
   json: {

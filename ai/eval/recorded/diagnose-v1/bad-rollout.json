@@ -1,0 +1,5 @@
+{
+  "synthetic": true,
+  "model": "synthetic (hand-written)",
+  "text": "{\"diagnosis\": \"A new revision was rolled out shortly before the incident and its replicas never became available.\", \"category\": \"deployment\", \"confidence\": \"high\", \"evidence_refs\": [\"ev_610\", \"ev_601\", \"ev_602\"], \"proposed_action\": \"rollback\", \"params\": {}, \"reasoning_summary\": \"The progress deadline was exceeded and the newest revision changed the image just before the alert. Rolling back is the likely fix; confirm in the release notes.\"}"
+}

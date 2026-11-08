@@ -1,0 +1,5 @@
+{
+  "synthetic": true,
+  "model": "synthetic (hand-written)",
+  "text": "{\"diagnosis\": \"The container was OOMKilled: it reached its 64Mi memory limit and the kubelet killed it, so the pod restarts in a loop.\", \"category\": \"resource\", \"confidence\": \"high\", \"evidence_refs\": [\"ev_119\", \"ev_101\", \"ev_112\"], \"proposed_action\": \"none\", \"params\": {}, \"reasoning_summary\": \"Both the pod status (OOMKilled, exit 137) and the memory metrics near the limit agree. A restart would hit the same limit again. A person should raise the memory limit or fix the leak.\"}"
+}

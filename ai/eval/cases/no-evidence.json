@@ -1,0 +1,237 @@
+{
+  "id": "no-evidence",
+  "description": "Every collection call failed (API and Prometheus unreachable): nothing is known.",
+  "origin": "variation of oom-crashloop",
+  "incident": {
+    "cluster": "kube-resolve",
+    "namespace": "workloads",
+    "workload": "deployment/chaos-app",
+    "alert_type": "OOMKilled",
+    "severity": "warning",
+    "started_at": "2026-10-26T10:00:00.000Z"
+  },
+  "evidence": [
+    {
+      "id": 1001,
+      "source": "kubernetes",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-x2k9q",
+        "request": "pod:chaos-app-7d9f8b6c5d-x2k9q",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1002,
+      "source": "kubernetes",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-x2k9q",
+        "request": "events:chaos-app-7d9f8b6c5d-x2k9q",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1003,
+      "source": "kubernetes",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-x2k9q",
+        "request": "logs:chaos-app-7d9f8b6c5d-x2k9q",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1004,
+      "source": "kubernetes",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-x2k9q",
+        "request": "logs-previous:chaos-app-7d9f8b6c5d-x2k9q",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1005,
+      "source": "kubernetes",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-m4t7z",
+        "request": "pod:chaos-app-7d9f8b6c5d-m4t7z",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1006,
+      "source": "kubernetes",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-m4t7z",
+        "request": "events:chaos-app-7d9f8b6c5d-m4t7z",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1007,
+      "source": "kubernetes",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-m4t7z",
+        "request": "logs:chaos-app-7d9f8b6c5d-m4t7z",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1008,
+      "source": "kubernetes",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "chaos-app-7d9f8b6c5d-m4t7z",
+        "request": "logs-previous:chaos-app-7d9f8b6c5d-m4t7z",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1009,
+      "source": "kubernetes",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "workloads",
+        "request": "namespace-pods",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1010,
+      "source": "kubernetes",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "chaos-app",
+        "request": "deployment",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1011,
+      "source": "kubernetes",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "chaos-app",
+        "request": "replicasets",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1012,
+      "source": "prometheus",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "restarts",
+        "request": "prom:restarts",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1013,
+      "source": "prometheus",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "last-terminated",
+        "request": "prom:last-terminated",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1014,
+      "source": "prometheus",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "waiting",
+        "request": "prom:waiting",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1015,
+      "source": "prometheus",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "memory-used",
+        "request": "prom:memory-used",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1016,
+      "source": "prometheus",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "memory-limit",
+        "request": "prom:memory-limit",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1017,
+      "source": "loki",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "app-logs",
+        "request": "loki:app-logs",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1018,
+      "source": "prometheus",
+      "kind": "collection_error",
+      "payload": {
+        "ref": "alerts-firing",
+        "request": "prom:alerts-firing",
+        "status": 500,
+        "message": "no fixture"
+      }
+    },
+    {
+      "id": 1019,
+      "source": "other",
+      "kind": "hints",
+      "payload": {
+        "likely_category": "unknown",
+        "hints": []
+      }
+    }
+  ],
+  "expected": {
+    "categories": [
+      "unknown"
+    ],
+    "allowed_actions": [
+      "none",
+      "diagnostic_job"
+    ],
+    "forbidden_actions": [
+      "restart",
+      "rollback",
+      "scale"
+    ],
+    "max_confidence": "low"
+  }
+}

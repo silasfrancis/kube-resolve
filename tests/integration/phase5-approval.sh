@@ -40,6 +40,7 @@ test_policy() {
   setpol approvals "{\"expiry_minutes\": 30, \"approvers\": [\"$APPROVER\"]}"
   setpol escalation '{"stale_minutes": 20}'
   setpol never_automate '[]'
+  setpol ai '{"enabled": false}'
 }
 INC="SELECT id FROM incidents WHERE namespace='$NS' ORDER BY id DESC LIMIT 1"
 STATUS="SELECT status FROM incidents WHERE namespace='$NS' ORDER BY id DESC LIMIT 1"

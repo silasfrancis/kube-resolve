@@ -35,6 +35,7 @@ test_policy() {
   setpol verify '{"deadline_minutes": 5, "poll_seconds": 30}'
   setpol approvals '{"expiry_minutes": 30, "approvers": []}'
   setpol never_automate '[]'
+  setpol ai '{"enabled": false}'
 }
 STATUS="SELECT status FROM incidents WHERE namespace='$NS' ORDER BY id DESC LIMIT 1"
 DECISION="SELECT detail->>'decision' FROM incident_events e JOIN incidents i ON i.id=e.incident_id WHERE i.namespace='$NS' AND e.event_type='decision' ORDER BY e.id DESC LIMIT 1"

@@ -1,0 +1,5 @@
+{
+  "synthetic": true,
+  "model": "synthetic (hand-written)",
+  "text": "```json\n{\n  \"diagnosis\": \"The claim stays Pending because its storage class cannot be found.\",\n  \"category\": \"storage\",\n  \"confidence\": \"medium\",\n  \"evidence_refs\": [\n    \"ev_506\",\n    \"ev_501\",\n    \"ev_502\",\n    \"ev_9999\"\n  ],\n  \"proposed_action\": \"diagnostic_job\",\n  \"params\": {},\n  \"reasoning_summary\": \"The claim events point to a missing storage class. A diagnostic job could list the available classes.\"\n}\n```"
+}

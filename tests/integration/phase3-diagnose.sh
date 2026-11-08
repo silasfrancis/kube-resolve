@@ -9,6 +9,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 source "$KR_ROOT/tests/lib/n8n.sh"
 
 require_n8n || exit 2
+ai_off; trap ai_restore EXIT   # no Gemini calls in this phase's tests
 
 NS="$TEST_NS"
 # From Phase 4 on, 05 policy moves the incident from investigating to analyzed once it has decided. For the Phase 3
