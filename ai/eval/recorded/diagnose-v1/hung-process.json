@@ -1,5 +1,6 @@
 {
-  "synthetic": true,
-  "model": "synthetic (hand-written)",
-  "text": "{\"diagnosis\": \"The process hangs on a lock, fails its liveness probes and is restarted by the kubelet.\", \"category\": \"app_error\", \"confidence\": \"medium\", \"evidence_refs\": [\"ev_817\", \"ev_802\", \"ev_803\"], \"proposed_action\": \"restart\", \"params\": {}, \"reasoning_summary\": \"Liveness probe timeouts and repeated lock-wait log lines suggest a hung process. No recent rollout or config change is visible, so a restart is a reasonable first step.\"}"
+  "synthetic": false,
+  "model": "gemini-2.5-flash",
+  "recorded_at": "2026-11-08T08:03:09.543Z",
+  "text": "{\n \"diagnosis\": \"The application container 'app' is repeatedly crashing with exit code 2 and is in a CrashLoopBackOff state. The liveness probe is failing because the application is unresponsive, likely due to an internal application error or deadlock as suggested by the 'waiting for lock' messages in the logs.\",\n \"category\": \"app_error\",\n \"confidence\": \"high\",\n \"evidence_refs\": [\n  \"ev_817\",\n  \"ev_801\",\n  \"ev_802\",\n  \"ev_803\",\n  \"ev_813\",\n  \"ev_814\"\n ],\n \"proposed_action\": \"restart\",\n \"params\": {},\n \"reasoning_summary\": \"Evidence from pod status, events, and metrics consistently shows the 'app' container is in CrashLoopBackOff, terminating with an 'Error' exit code 2, and failing its liveness probe due to unresponsiveness. Current application logs indicate the process is starting but then encountering issues, specifically 'waiting for lock held by worker 1', which points to an internal application problem or deadlock. A restart is proposed as a safe first step to clear any transient state causing the unresponsiveness, though the underlying application bug may persist.\"\n}"
 }

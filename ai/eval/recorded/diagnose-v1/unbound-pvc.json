@@ -1,5 +1,6 @@
 {
-  "synthetic": true,
-  "model": "synthetic (hand-written)",
-  "text": "```json\n{\n  \"diagnosis\": \"The claim stays Pending because its storage class cannot be found.\",\n  \"category\": \"storage\",\n  \"confidence\": \"medium\",\n  \"evidence_refs\": [\n    \"ev_506\",\n    \"ev_501\",\n    \"ev_502\",\n    \"ev_9999\"\n  ],\n  \"proposed_action\": \"diagnostic_job\",\n  \"params\": {},\n  \"reasoning_summary\": \"The claim events point to a missing storage class. A diagnostic job could list the available classes.\"\n}\n```"
+  "synthetic": false,
+  "model": "gemini-2.5-flash",
+  "recorded_at": "2026-11-08T08:04:42.159Z",
+  "text": "{\n \"diagnosis\": \"The PersistentVolumeClaim \\\"chaos-app-data\\\" is stuck in a Pending state because the requested StorageClass \\\"fast-ssd\\\" does not exist in the cluster. This prevents the provisioning of a PersistentVolume for the PVC.\",\n \"category\": \"storage\",\n \"confidence\": \"high\",\n \"evidence_refs\": [\n  \"ev_506\",\n  \"ev_502\",\n  \"ev_501\",\n  \"ev_504\"\n ],\n \"proposed_action\": \"none\",\n \"params\": {},\n \"reasoning_summary\": \"The PVC \\\"chaos-app-data\\\" is in a Pending phase, as confirmed by its status and Prometheus metrics. Kubernetes events explicitly report \\\"storageclass.storage.k8s.io \\\\\\\"fast-ssd\\\\\\\" not found\\\" as the reason for provisioning failure. The PVC's specification confirms it requests this particular StorageClass. A person should verify if the \\\"fast-ssd\\\" StorageClass is correctly deployed in the cluster or if the PVC should be updated to use an existing StorageClass.\"\n}"
 }

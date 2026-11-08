@@ -1,5 +1,6 @@
 {
-  "synthetic": true,
-  "model": "synthetic (hand-written)",
-  "text": "{\"diagnosis\": \"A node reports pressure and the pod cannot be placed.\", \"category\": \"storage\", \"confidence\": \"medium\", \"evidence_refs\": [\"ev_1112\", \"ev_1106\", \"ev_1102\"], \"proposed_action\": \"none\", \"params\": {}, \"reasoning_summary\": \"The node conditions show pressure and the scheduler event mentions a taint.\"}"
+  "synthetic": false,
+  "model": "gemini-2.5-flash",
+  "recorded_at": "2026-11-08T08:03:54.025Z",
+  "text": "{\n \"diagnosis\": \"The pod is stuck in a Pending state because it cannot be scheduled. One node has an untolerated memory-pressure taint, and another node is not ready. Additionally, the pod's node affinity or selector prevents it from being scheduled on other nodes.\",\n \"category\": \"scheduling\",\n \"confidence\": \"high\",\n \"evidence_refs\": [\n  \"ev_1112\",\n  \"ev_1101\",\n  \"ev_1102\",\n  \"ev_1106\"\n ],\n \"proposed_action\": \"none\",\n \"params\": {},\n \"reasoning_summary\": \"Evidence from pod status, events, and hints consistently shows the pod is unschedulable. One node has a 'memory-pressure' taint, and another is 'NotReady', preventing the pod from being placed. The pod also appears to have node affinity/selector rules that further restrict its placement. A human should investigate the node health and the pod's scheduling constraints.\"\n}"
 }
