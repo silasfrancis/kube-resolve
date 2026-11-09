@@ -56,7 +56,7 @@ verify:
 # An empty list means no approval can be requested (the incident stays at analyzed and Slack says so) and nobody can run /investigate.
 approvals:
   expiry_minutes: 30
-  approvers: []
+  approvers: [U0AMURACCSC]
 
 # 11 escalation-timer escalates an incident that has not changed state for this long while it is new, investigating,
 # remediating or verifying (n8n restarted or a workflow died). Keep it above verify.deadline_minutes.
