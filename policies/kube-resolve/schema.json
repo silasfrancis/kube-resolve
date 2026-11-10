@@ -83,7 +83,7 @@
     "alert_actions": {
       "type": "object",
       "propertyNames": {
-        "enum": ["CrashLoopBackOff", "ImagePullBackOff", "OOMKilled", "PodPending", "DeploymentUnavailable", "PVCPending", "NodeNotReady", "NodePressure"],
+        "enum": ["CrashLoopBackOff", "ImagePullBackOff", "OOMKilled", "PodPending", "DeploymentUnavailable", "PVCPending", "NodeNotReady", "NodePressure", "HighCPU"],
         "x-errors": { "enum": "unknown alert type" }
       },
       "additionalProperties": { "enum": ["none", "restart", "scale", "rollback", "diagnostic_job"] }

@@ -1,14 +1,16 @@
 # Verify the alert fallback and the Watchdog (Phase 7)
 
 The config is already in `k8s/helm/kube-prometheus-stack.values.yaml`. These checks prove it works. Run them from the VM, repo folder.
-Nothing here changes policy or workflows. Alertmanager is in the cluster; the Slack URLs come from `compose/secrets` (see `task cluster:observability`).
+Nothing here changes policy or workflows. Alertmanager is in the cluster; the Slack URLs come from `compose/secrets` (see `task cluster:observability`). A port-forward is needed (see Setup).
 
 ## Setup (once per shell)
+Alertmanager is not exposed on the VM (it is not a NodePort), so `localhost:9093` only works **while a port-forward is running**. Your values file sets `fullnameOverride: kps`, so the service is called `kps-alertmanager`.
 ```
 kubectl --context kind-kube-resolve -n monitoring get svc | grep alertmanager
-kubectl --context kind-kube-resolve -n monitoring port-forward svc/kps-kube-prometheus-stack-alertmanager 9093:9093 &
+kubectl --context kind-kube-resolve -n monitoring port-forward svc/kps-alertmanager 9093:9093 > /dev/null 2>&1 &
+sleep 2; curl -s localhost:9093/-/ready
 ```
-(Use the service name the first command prints if it differs.) Stop the port-forward afterwards with `kill %1`.
+The last line should print `OK`. Stop the port-forward afterwards with `kill %1` (or `pkill -f 'port-forward svc/kps-alertmanager'`).
 
 ## 1. Critical alert reaches Slack while n8n is down
 The fallback route matches `kube_resolve="true"` and `severity="critical"`.
@@ -27,7 +29,7 @@ Repeat step 1 with `"severity":"warning"` and the alertname `FallbackTestWarning
 
 ## 3. The Watchdog heartbeat
 Expect one post an hour in the heartbeat channel: "KubeResolve alerting pipeline is alive". To prove that silence means breakage:
-`kubectl --context kind-kube-resolve -n monitoring scale statefulset/prometheus-kps-kube-prometheus-stack-prometheus --replicas=0` (use the name from `kubectl get statefulset -n monitoring`), wait for the next hourly slot, expect **no** post, then scale back to 1.
+`kubectl --context kind-kube-resolve -n monitoring scale statefulset/prometheus-kps-prometheus --replicas=0` (check the name with `kubectl get statefulset -n monitoring`), wait for the next hourly slot, expect **no** post, then scale back to 1.
 Known limit: nobody is paged by the silence. You have to notice it. An external dead man's switch is listed as future work.
 
 ## Report back

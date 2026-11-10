@@ -305,6 +305,21 @@ if (used && limit) {
     }
   }
 }
+// CPU saturation (HighCPU): a pod at or above 80% of its CPU limit is the finding; throttling and the replica count are context.
+const cpuUsed = added['prom:cpu-used'], cpuLimit = added['prom:cpu-limit'], cpuThrottle = added['prom:cpu-throttled'];
+if (cpuUsed && cpuLimit) {
+  for (const u of cpuUsed.series) {
+    const l = cpuLimit.series.find((x) => x.metric.pod === u.metric.pod);
+    if (l && Number(l.value) > 0 && Number(u.value) / Number(l.value) >= 0.8) {
+      const t = cpuThrottle && cpuThrottle.series.find((x) => x.metric.pod === u.metric.pod);
+      hint('cpu_near_limit', 'resource', 'strong',
+        `pod ${u.metric.pod} uses ${Math.round(100 * Number(u.value) / Number(l.value))}% of its CPU limit` +
+        (t && Number.isFinite(Number(t.value)) ? `, throttled in ${Math.round(100 * Number(t.value))}% of periods` : '') +
+        (added.deployment && added.deployment.replicas !== undefined ? `; deployment has ${added.deployment.replicas} replicas` : ''),
+        ['metric:cpu-used', 'metric:cpu-limit']);
+    }
+  }
+}
 const nodes = added.nodes && added.nodes.nodes;
 if (nodes) {
   const notReady = nodes.filter((n) => n.ready !== 'True').map((n) => n.name);

@@ -112,3 +112,27 @@ spec:
             alert_type: NodePressure
           annotations:
             summary: "Node {{ $labels.node }} reports {{ $labels.condition }}"
+
+    # Saturation: A pod using 80% or more of its CPU limit for 3 minutes. Pods without a CPU limit have no
+    # ratio and never match. The pod label lets ingest resolve the owning Deployment like every other pod-level rule,
+    # so replicas of one Deployment share one incident. The expression is untested against real load.
+    - name: kube-resolve.saturation
+      rules:
+        - alert: KRHighCPU
+          expr: |
+            max by (namespace, pod) (
+              sum by (namespace, pod) (
+                rate(container_cpu_usage_seconds_total{container!="", namespace!~"kube-.*|monitoring|kube-resolve-system|local-path-storage"}[2m])
+              )
+              /
+              sum by (namespace, pod) (
+                kube_pod_container_resource_limits{resource="cpu", namespace!~"kube-.*|monitoring|kube-resolve-system|local-path-storage"}
+              )
+            ) > 0.8
+          for: 3m
+          labels:
+            severity: warning
+            kube_resolve: "true"
+            alert_type: HighCPU
+          annotations:
+            summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} has used more than 80% of its CPU limit for 3 minutes"

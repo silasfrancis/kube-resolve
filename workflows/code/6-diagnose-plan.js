@@ -79,6 +79,20 @@ if (POD_TYPES.includes(type)) {
   prom('restarts', `sum(increase(kube_pod_container_status_restarts_total{${sel}}[${LOOKBACK_MIN}m]))`);
   prom('waiting', `kube_pod_container_status_waiting_reason{${sel}} == 1`);
   loki('app-logs', `{${sel}}`);
+} else if (type === 'HighCPU') {
+  // CPU saturation (Phase 8b): read-only evidence about load, limits, throttling and replica count. Scale is the fix this evidence can support.
+  if (kind !== 'deployment') throw new Error('HighCPU needs a deployment workload, got ' + inc.workload);
+  k8s('deployment', 'deployment', name, `/apis/apps/v1/namespaces/${ns}/deployments/${name}`);
+  k8s('replicasets', 'replicasets', name, `/apis/apps/v1/namespaces/${ns}/replicasets`);
+  k8s('events:' + name, 'events', name, evq(name));
+  k8s('namespace-pods', 'namespace_pods', ns, `/api/v1/namespaces/${ns}/pods`);
+  for (const p of pods) k8s('events:' + p, 'events', p, evq(p));
+  const sel = `namespace=\"${ns}\",pod=~\"${name}-.+\"`;
+  prom('cpu-used', `sum by (pod) (rate(container_cpu_usage_seconds_total{${sel},container!=\"\"}[2m]))`);
+  prom('cpu-limit', `sum by (pod) (kube_pod_container_resource_limits{${sel},resource=\"cpu\"})`);
+  prom('cpu-throttled', `sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{${sel},container!=\"\"}[2m])) / sum by (pod) (rate(container_cpu_cfs_periods_total{${sel},container!=\"\"}[2m]))`);
+  prom('restarts', `sum(increase(kube_pod_container_status_restarts_total{${sel}}[${LOOKBACK_MIN}m]))`);
+  loki('app-logs', `{${sel}}`);
 } else if (type === 'PVCPending') {
   if (kind !== 'pvc') throw new Error('PVCPending needs a pvc workload, got ' + inc.workload);
   k8s('pvc', 'pvc', name, `/api/v1/namespaces/${ns}/persistentvolumeclaims/${name}`);

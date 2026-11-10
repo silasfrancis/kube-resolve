@@ -12,7 +12,7 @@
 // PVCPending is not offered: it needs a pvc workload, and this command takes Deployments only.
 const CLUSTER = 'kube-resolve';             // same constant as 1-validate-split.js
 const REOPEN_WINDOW_MINUTES = 30;           // same constant as 4-build-record.js
-const TYPES = ['DeploymentUnavailable', 'CrashLoopBackOff', 'ImagePullBackOff', 'OOMKilled', 'PodPending'];
+const TYPES = ['DeploymentUnavailable', 'CrashLoopBackOff', 'ImagePullBackOff', 'OOMKilled', 'PodPending', 'HighCPU'];
 const USAGE = 'Usage: `/investigate <namespace>/<deployment> [alert type]`, for example `/investigate workloads/chaos-app`. ' +
   `Alert type is one of ${TYPES.join(', ')} (default ${TYPES[0]}).`;
 
