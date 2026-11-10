@@ -35,6 +35,7 @@ return [{
     restarted_at: result.restarted_at || null,
     action_type: row.action_type || 'restart',
     target_replicas: Number.isInteger(result.to_replicas) ? result.to_replicas : null,   // scale only
+    target_images: Array.isArray(result.target_images) ? result.target_images : null,     // rollback only
     baseline: result.baseline || null,
     deployment_url: `${K8S}/apis/apps/v1/namespaces/${row.namespace}/deployments/${name}`,
     alerts_url: q(`ALERTS{alertname=~"KR.*",alert_type="${row.alert_type}",alertstate="firing",${sel}}`),

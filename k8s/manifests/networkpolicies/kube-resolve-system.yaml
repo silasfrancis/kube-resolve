@@ -1,0 +1,11 @@
+# kube-resolve-system holds the ServiceAccounts and token Secrets only; no pod runs there, so nothing needs to reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: kube-resolve-system
+  labels:
+    app.kubernetes.io/part-of: kube-resolve
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]

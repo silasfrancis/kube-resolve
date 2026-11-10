@@ -10,6 +10,9 @@
 -- Scale (Phase 8): params is {"from": <current replicas>, "to": <target>}; the workflow computes them from the live Deployment and this query
 --   re-checks them against policy: bad_params (missing or not whole numbers), replicas_out_of_bounds (outside min_replicas..max_replicas),
 --   no_scale_change (to is not above from: scaling down is never automated), step_too_large (more than `step` at once).
+-- Rollback (Phase 8c): params is {"from_revision": n, "to_revision": n or null, "age_minutes": n} (age of the current ReplicaSet):
+--   bad_params (missing), no_previous_revision (nothing older to go back to), rollout_too_old (the current revision is older than
+--   max_change_age_minutes, default 60: this is then probably not a bad rollout, so a rollback is not offered).
 -- The incident row is the gate: only one caller can move it to 'remediating'.
 -- Policy is read for this application only (policy_config.app = 'kube-resolve').
 -- Dry-run actions are recorded but do not count toward cooldown or attempts and do not change the incident status.
@@ -34,6 +37,9 @@ c AS (
          ) AS allowed,
          CASE WHEN ($3::jsonb->>'to') ~ '^[0-9]{1,3}$' THEN ($3::jsonb->>'to')::int END AS p_to,
          CASE WHEN ($3::jsonb->>'from') ~ '^[0-9]{1,3}$' THEN ($3::jsonb->>'from')::int END AS p_from,
+         CASE WHEN ($3::jsonb->>'from_revision') ~ '^[0-9]{1,6}$' THEN ($3::jsonb->>'from_revision')::int END AS r_from,
+         CASE WHEN ($3::jsonb->>'to_revision') ~ '^[0-9]{1,6}$' THEN ($3::jsonb->>'to_revision')::int END AS r_to,
+         CASE WHEN ($3::jsonb->>'age_minutes') ~ '^[0-9]{1,6}$' THEN ($3::jsonb->>'age_minutes')::int END AS r_age,
          (nullif($5::text, '') IS NOT NULL) AS has_appr,
          EXISTS (
            SELECT 1 FROM apr
@@ -64,6 +70,9 @@ pre AS (
                                    OR c.p_to < coalesce((c.act->>'min_replicas')::int, 1)) THEN 'replicas_out_of_bounds'
       WHEN $2::text = 'scale' AND c.p_to <= c.p_from THEN 'no_scale_change'
       WHEN $2::text = 'scale' AND c.p_to - c.p_from > coalesce((c.act->>'step')::int, 1) THEN 'step_too_large'
+      WHEN $2::text = 'rollback' AND (c.r_from IS NULL OR c.r_age IS NULL) THEN 'bad_params'
+      WHEN $2::text = 'rollback' AND (c.r_to IS NULL OR c.r_to >= c.r_from) THEN 'no_previous_revision'
+      WHEN $2::text = 'rollback' AND c.r_age > coalesce((c.act->>'max_change_age_minutes')::int, 60) THEN 'rollout_too_old'
       WHEN (SELECT n FROM cd) > 0 THEN 'cooldown'
       WHEN NOT c.dry AND c.attempt_count >= coalesce((c.act->>'max_attempts')::int, 1) THEN 'max_attempts'
     END AS reason
