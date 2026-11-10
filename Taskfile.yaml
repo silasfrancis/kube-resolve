@@ -75,6 +75,16 @@ tasks:
     cmds:
       - echo "export COMPOSE_FILE={{.COMPOSE_FILES}} COMPOSE_ENV_FILES={{.ROOT_DIR}}/.env"
 
+  db:backup:
+    desc: Dump the incident store and n8n databases to backups/ (keeps the newest 7 of each)
+    cmds:
+      - bash scripts/db-backup.sh
+
+  db:restore-test:
+    desc: Restore the newest incident-store dump into a scratch database, compare counts, drop it
+    cmds:
+      - bash scripts/db-restore-test.sh
+
   # ---------------------------------------------------------------- kind cluster
 
   cluster:up:
