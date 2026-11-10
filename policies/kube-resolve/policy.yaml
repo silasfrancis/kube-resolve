@@ -37,6 +37,17 @@ actions:
     cooldown_minutes: 15
     max_attempts: 2
     blocked_categories: [config, deployment, resource, storage, scheduling]
+  # Scale up by `step` replicas at a time, never above max_replicas (and never below min_replicas). The bounds are
+  # enforced by the database guard as well. Scaling down is never automated.
+  scale:
+    enabled: true
+    mode: approval
+    cooldown_minutes: 10
+    max_attempts: 2
+    min_replicas: 1
+    max_replicas: 4
+    step: 1
+    blocked_categories: [app_error, config, deployment, storage, scheduling]
 
 # Which action is proposed for which alert type until the AI proposes one (Phase 6). Missing or `none` = notify only.
 alert_actions:

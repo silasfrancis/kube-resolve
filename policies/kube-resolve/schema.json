@@ -64,12 +64,21 @@
           "mode": { "enum": ["auto", "approval", "notify_only"] },
           "cooldown_minutes": { "type": "integer", "minimum": 0 },
           "max_attempts": { "type": "integer", "minimum": 1 },
+          "min_replicas": { "type": "integer", "minimum": 0, "maximum": 50 },
+          "max_replicas": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "step": { "type": "integer", "minimum": 1, "maximum": 10 },
           "blocked_categories": {
             "type": "array",
             "items": { "enum": ["app_error", "config", "scheduling", "storage", "resource", "deployment", "unknown"] }
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["scale"] },
+          "then": { "properties": { "scale": { "required": ["min_replicas", "max_replicas", "step"] } } }
+        }
+      ]
     },
     "alert_actions": {
       "type": "object",

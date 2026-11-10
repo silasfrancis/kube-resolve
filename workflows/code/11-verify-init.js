@@ -1,7 +1,7 @@
 // Code node "Init loop"  |  Mode: Run Once for All Items  |  Language: JavaScript
 // Workflow 09 verify, once before the Wait loop.
 // Input : the Postgres node "Load verify context" (sql/verify-load.sql) and the policy from workflow 13 config, node "Config".
-// Output: one item with everything the loop needs: the three request URLs, the deadline and the before-state.
+// Output: one item with everything the loop needs: the three request URLs, the deadline and the before-state, and (Phase 8) the action type and, for scale, the target replica count.
 //   The deadline counts from when the action finished, so a slow restart does not eat into the check window.
 const PROM = 'http://kube-resolve-control-plane:30090';
 const K8S = 'https://kube-resolve-control-plane:6443';
@@ -33,6 +33,8 @@ return [{
     deadline_at: new Date(finished + Number(verify.deadline_minutes || 5) * 60000).toISOString(),
     poll_seconds: Number(verify.poll_seconds || 30),
     restarted_at: result.restarted_at || null,
+    action_type: row.action_type || 'restart',
+    target_replicas: Number.isInteger(result.to_replicas) ? result.to_replicas : null,   // scale only
     baseline: result.baseline || null,
     deployment_url: `${K8S}/apis/apps/v1/namespaces/${row.namespace}/deployments/${name}`,
     alerts_url: q(`ALERTS{alertname=~"KR.*",alert_type="${row.alert_type}",alertstate="firing",${sel}}`),

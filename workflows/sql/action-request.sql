@@ -7,6 +7,9 @@
 --   earlier action (reason 'approval_invalid' otherwise). An approval is good for exactly one action; the same
 --   cooldown, attempt and allowlist guards still apply to it. The allowlist is checked here as well as in 05 policy, so no caller can reach a workload that
 --   policy.yaml does not name (a pattern may contain *, which matches letters, digits and dashes).
+-- Scale (Phase 8): params is {"from": <current replicas>, "to": <target>}; the workflow computes them from the live Deployment and this query
+--   re-checks them against policy: bad_params (missing or not whole numbers), replicas_out_of_bounds (outside min_replicas..max_replicas),
+--   no_scale_change (to is not above from: scaling down is never automated), step_too_large (more than `step` at once).
 -- The incident row is the gate: only one caller can move it to 'remediating'.
 -- Policy is read for this application only (policy_config.app = 'kube-resolve').
 -- Dry-run actions are recorded but do not count toward cooldown or attempts and do not change the incident status.
@@ -29,6 +32,8 @@ c AS (
              AND e->>'cluster' = i.cluster AND e->>'namespace' = i.namespace
              AND i.workload ~ ('^' || replace(regexp_replace(pat, '([^a-z0-9*/-])', '\\\1', 'g'), '*', '[a-z0-9-]*') || '$')
          ) AS allowed,
+         CASE WHEN ($3::jsonb->>'to') ~ '^[0-9]{1,3}$' THEN ($3::jsonb->>'to')::int END AS p_to,
+         CASE WHEN ($3::jsonb->>'from') ~ '^[0-9]{1,3}$' THEN ($3::jsonb->>'from')::int END AS p_from,
          (nullif($5::text, '') IS NOT NULL) AS has_appr,
          EXISTS (
            SELECT 1 FROM apr
@@ -54,6 +59,11 @@ pre AS (
       WHEN c.has_appr AND NOT c.appr_ok THEN 'approval_invalid'
       WHEN c.act IS NULL OR coalesce((c.act->>'enabled')::boolean, false) IS NOT TRUE THEN 'action_disabled'
       WHEN NOT c.allowed THEN 'not_allowlisted'
+      WHEN $2::text = 'scale' AND (c.p_to IS NULL OR c.p_from IS NULL) THEN 'bad_params'
+      WHEN $2::text = 'scale' AND (c.p_to > coalesce((c.act->>'max_replicas')::int, 0)
+                                   OR c.p_to < coalesce((c.act->>'min_replicas')::int, 1)) THEN 'replicas_out_of_bounds'
+      WHEN $2::text = 'scale' AND c.p_to <= c.p_from THEN 'no_scale_change'
+      WHEN $2::text = 'scale' AND c.p_to - c.p_from > coalesce((c.act->>'step')::int, 1) THEN 'step_too_large'
       WHEN (SELECT n FROM cd) > 0 THEN 'cooldown'
       WHEN NOT c.dry AND c.attempt_count >= coalesce((c.act->>'max_attempts')::int, 1) THEN 'max_attempts'
     END AS reason

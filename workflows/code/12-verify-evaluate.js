@@ -1,6 +1,7 @@
 // Code node "Evaluate"  |  Mode: Run Once for All Items  |  Language: JavaScript
 // Workflow 09 verify, inside the loop. A successful API response is not recovery, so everything is checked again:
-//   restart_applied  the pod template carries the restart timestamp of this action
+//   restart_applied  (restart) the pod template carries the restart timestamp of this action
+//   scale_applied    (scale) spec.replicas equals the target of this action
 //   rollout_complete the controller has seen the change and every replica is on the new template
 //   pods_ready       all desired replicas are ready and available
 //   restarts_stable  no container restarted in the last few minutes (Prometheus)
@@ -15,7 +16,11 @@ const dep = $('Get deployment').first().json;
 const alerts = $('Get alerts').first().json;
 const restarts = $('Get restarts').first().json;
 
-const checks = { restart_applied: null, rollout_complete: null, pods_ready: null, restarts_stable: null, alert_cleared: null };
+// The first check depends on the action: restart_applied (restart) or scale_applied (scale). An action type with no check here
+// stays null, which counts as not recovered, so an unfinished action type can never be reported as recovered by mistake.
+const actionType = init.action_type || 'restart';
+const appliedKey = actionType === 'scale' ? 'scale_applied' : 'restart_applied';
+const checks = { [appliedKey]: null, rollout_complete: null, pods_ready: null, restarts_stable: null, alert_cleared: null };
 let progressDeadline = false;
 let readyNow = null;
 
@@ -24,7 +29,11 @@ if (d) {
   const spec = d.spec || {}, st = d.status || {};
   const annotations = (spec.template && spec.template.metadata && spec.template.metadata.annotations) || {};
   const ann = annotations['kubectl.kubernetes.io/restartedAt'];
-  checks.restart_applied = Boolean(init.restarted_at) && Boolean(ann) && Date.parse(ann) >= Date.parse(init.restarted_at);
+  if (actionType === 'scale') {
+    checks.scale_applied = Number.isInteger(init.target_replicas) && spec.replicas === init.target_replicas;
+  } else if (actionType === 'restart') {
+    checks.restart_applied = Boolean(init.restarted_at) && Boolean(ann) && Date.parse(ann) >= Date.parse(init.restarted_at);
+  }
   const want = spec.replicas;
   checks.rollout_complete = (st.observedGeneration || 0) >= ((d.metadata && d.metadata.generation) || 0) && (st.updatedReplicas || 0) === want;
   checks.pods_ready = want > 0 && (st.readyReplicas || 0) === want && (st.availableReplicas || 0) === want && !(st.unavailableReplicas > 0);
