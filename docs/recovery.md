@@ -1,15 +1,11 @@
 # Recovery
 
-Not yet rehearsed. Rehearse it once and fix this page with what you learn.
+Backup and restore-test scripts are verified in a sandbox only. Run `task db:restore-test` once on the VM and fix this page with what you learn.
 
 ## Back up (do it now, and on a schedule later)
 - **n8n encryption key**: `compose/secrets/n8n_encryption_key`. Copy it off the VM (password manager). Without it the stored credentials cannot be read.
-- **Databases** (on the VM, repo folder):
-  ```
-  docker compose --env-file .env -f compose/docker-compose.yaml exec -T postgres pg_dump -U postgres -d incidents -Fc > incidents-$(date +%F).dump
-  docker compose --env-file .env -f compose/docker-compose.yaml exec -T postgres pg_dump -U postgres -d n8n -Fc > n8n-$(date +%F).dump
-  ```
-  Copy both files off the VM (`scp` to your PC).
+- **Databases** (on the VM, repo folder): `task db:backup` writes `backups/incidents-<time>.dump` and `backups/n8n-<time>.dump`, checks that each is a readable archive and keeps the newest 7 of each.
+  Copy them off the VM (the script prints the `scp` line). Prove a dump restores: `task db:restore-test` (restores into a scratch database, compares row counts with live, drops it).
 - **Workflows**: export them to `workflows/exports/` and commit (credentials are not exported).
 
 ## Restore on a new VM

@@ -10,8 +10,8 @@ Also from the docs: the Error Trigger only runs on automatic (production) execut
 ## Order of work (each step is small; test after each)
 
 ### 1. Apply the migration
-Copy the files, then on the VM: `task db:migrate` (or the migrate command you used before). Check in DBeaver:
-`select count(*) from system_errors;` (0) and `select * from metrics_summary_7d;` (one row).
+Copy the files into the repo, then run `task stack:up` on the VM: the one-shot `migrate` service applies new files from `db/migrations` and exits
+(check with `task dc -- logs migrate`). Check in DBeaver: `select count(*) from system_errors;` (0 or more) and `select * from metrics_summary_7d;` (one row).
 
 ### 2. Build `10 error-handler` (new workflow)
 | # | Node | Type | Settings |
@@ -42,8 +42,9 @@ Today the `Alertmanager webhook` node answers **Immediately** (spec 01, node 1),
 1. `Alertmanager webhook`: Respond = **Using 'Respond to Webhook' Node**.
 2. Add a `Respond OK` node (Respond to Webhook, respond with `No Data`, response code 200) right after `Upsert incident` (and after `Resolve incident` on the resolved branch), before `Needs orchestration?` / the end.
 3. Anything that fails before `Respond OK` now returns an error to Alertmanager, which retries (the upsert uses the fingerprint, so a retry is harmless). The orchestrator still starts after the answer.
+4. On the `Upsert incident` and `Resolve incident` Postgres nodes, open Options and set **Connection Timeout** to 5 seconds, so a database that is up but stuck fails fast instead of waiting (check that the option is there in your n8n version). A database that refuses the connection already fails within a second or two.
 Watch the time: Alertmanager's webhook timeout is 10 seconds by default; the two pod lookups have 5 s timeouts. If you see timeouts in Alertmanager, shorten those two timeouts to 3000.
-*Unverified:* that n8n answers 500 when the run fails before the Respond node (it should). Test it in step 7.
+*Unverified:* that n8n answers an error (it should be 500) when the run fails before the Respond node (it should). Test it in step 7.
 
 ### 6. Audit the HTTP Request nodes (rule from the plan)
 Every HTTP node needs a **Timeout** and a **bounded Retry On Fail**. Check: `01` GET pod, GET ReplicaSet; `03` K8s requests, Metrics requests; `08` Baseline, Restart; `09` Get deployment, Get alerts, Get restarts; `07`/`15` Tell the person.
@@ -55,7 +56,7 @@ Every HTTP node needs a **Timeout** and a **bounded Retry On Fail**. Check: `01`
 | Break | Expect |
 |---|---|
 | New temporary workflow: Webhook (production URL) then Stop and Error; set its Error workflow to `10`; call it with curl | A Slack message from `10`, one row in `system_errors`. Call it twice: two executions, two rows |
-| `docker stop kube-resolve-postgres-1`, send the crashloop fixture to `01`, then `docker start` it | Request fails (not 200) and Alertmanager would retry; Slack from `10` may fail too (it needs Postgres): that is the known limit, the fallback Slack receiver still covers critical alerts |
+| Break only the incident store: edit the `incident-store` credential and change the host to `postgres-x` (save), send the crashloop fixture to `01`, then put the host back. Do **not** stop the Postgres container: n8n keeps its own data in the same server, so n8n itself would fail and the test would prove nothing | `01` answers with an error (not 200) within a few seconds, so Alertmanager would retry; `10` records it in Slack but cannot write `system_errors` (it needs the same store): the known limit. Critical alerts still reach Slack through the fallback receiver |
 | Stop Loki (or break the Loki URL) and run an incident | Evidence still saved, with `collection_error` rows for Loki; incident carries on |
 | Wrong Gemini key in the credential | AI step `unavailable` (`auth_error`); Slack says so; decision continues |
 | Restart n8n during an incident in `verifying` | After `escalation.stale_minutes` the sweeper `11` escalates it |
