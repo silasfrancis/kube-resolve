@@ -57,6 +57,7 @@ alert_actions:
   PodPending: none
   DeploymentUnavailable: none
   PVCPending: none
+  HighCPU: scale
 
 # How long 09 verify waits for recovery, and how often it checks.
 verify:
