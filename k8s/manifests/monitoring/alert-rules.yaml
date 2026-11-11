@@ -113,7 +113,7 @@ spec:
           annotations:
             summary: "Node {{ $labels.node }} reports {{ $labels.condition }}"
 
-    # Saturation: A pod using 80% or more of its CPU limit for 3 minutes. Pods without a CPU limit have no
+    # Saturation (Phase 8b). A pod using 80% or more of its CPU limit for 3 minutes. Pods without a CPU limit have no
     # ratio and never match. The pod label lets ingest resolve the owning Deployment like every other pod-level rule,
     # so replicas of one Deployment share one incident. The expression is untested against real load.
     - name: kube-resolve.saturation

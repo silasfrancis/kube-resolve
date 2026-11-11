@@ -164,6 +164,11 @@ tasks:
         # {{.KC}} apply -f k8s/manifests/workloads/
       - task: cluster:tokens
 
+  cluster:netpol:
+    desc: Apply the NetworkPolicies (they protect only if the cluster's network plugin enforces them)
+    cmds:
+      - '{{.KC}} apply -f k8s/manifests/networkpolicies/'
+
   cluster:tokens:
     desc: Write the two ServiceAccount tokens to compose/secrets (paste them into the n8n credentials)
     cmds:
@@ -278,7 +283,7 @@ tasks:
         echo "  k8s-remediate       <- {{.SECRETS}}/n8n_remediate_token"
         echo "  alertmanager ingest <- {{.SECRETS}}/alertmanager_webhook_token"
         echo "Next: task stack:up (puts n8n on the kind network and trusts the cluster CA), then task cluster:api-check"
-
+      
   ai:sync:
     desc: Copy ai/prompts/diagnose-v1.txt into the Code-node snippet that sends it (then paste that snippet into 04 ai-analyze)
     silent: true

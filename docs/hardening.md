@@ -2,7 +2,7 @@
 
 | Layer | What | Check | Status |
 |---|---|---|---|
-| Kubernetes RBAC | Two ServiceAccounts; read-only for diagnosis, a narrow write account (patch on deployments and their scale subresource, create on jobs) | `task rbac:test` (can-i, including negative tests) | built earlier |
+| Kubernetes RBAC | Two ServiceAccounts; read-only for diagnosis, a narrow write account (patch on deployments and their scale subresource, create on jobs) | `task cluster:rbac-test` (can-i, including negative tests) | built earlier |
 | Kubernetes NetworkPolicy | `workloads`: default deny ingress, allow Prometheus and the load pod to reach chaos-app on 8080. `kube-resolve-system`: deny all | `bash scripts/netpol-check.sh` | **only protects when the cluster's network plugin enforces policies**. kind's default (kindnet) may not: the check says `NOT ENFORCED` (exit 3) in that case |
 | Host firewall | ufw: deny inbound except SSH, allow outbound | `bash scripts/host-firewall.sh` (dry run), `--apply` to enable | script verified with stubs; not run on a VM |
 | Published ports | Postgres and n8n bind to 127.0.0.1 only | `ss -tln` (the firewall script lists non-loopback listeners) | built earlier |

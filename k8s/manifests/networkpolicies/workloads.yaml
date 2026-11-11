@@ -36,7 +36,7 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
-    # The k6 / chaos-cpu.sh load pods carry this label.
+    # The k6 pods carry this label.
     - from:
         - podSelector:
             matchLabels:
