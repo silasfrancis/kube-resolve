@@ -5,7 +5,7 @@
 //   The deadline counts from when the action finished, so a slow restart does not eat into the check window.
 const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
 const PROM = S.prometheus.url;
-const K8S = S.k8s.api_url;
+const K8S = S.cluster.api_url;
 const NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const WINDOW_MIN = 3;    // "no restarts in the last 3 minutes" counts as stable
 
