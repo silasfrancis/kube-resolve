@@ -4,7 +4,7 @@
 //         if any alert for that workload is still firing the record is 'firing', so a pod that cleared
 //         while another one still fails never resolves the incident.
 // The Crypto node after this one hashes fingerprint_input (SHA256, hex) into "fingerprint".
-const REOPEN_WINDOW_MINUTES = 30;   // later read from workflow 13 config
+const REOPEN_WINDOW_MINUTES = $('Settings').first().json.data.incident.reopen_window_minutes;   // workflow 17 settings
 const RANK = { critical: 3, warning: 2, info: 1 };
 
 const groups = new Map();

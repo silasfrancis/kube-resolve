@@ -6,7 +6,8 @@
 //   params_json is the second-to-last value of sql/action-request.sql ({"from": n, "to": n}); when the Deployment cannot be read it is
 //   '{}' and the database guard answers bad_params, so the refusal is recorded instead of nothing happening.
 //   to = from + step, raised to min_replicas and cut at max_replicas. Scaling down is never planned. The AI never supplies a number.
-const K8S = 'https://kube-resolve-control-plane:6443';
+const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
+const K8S = S.k8s.api_url;
 const NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const t = $('Load target').first().json;
 const cfg = $('Config').first().json.data.policy;

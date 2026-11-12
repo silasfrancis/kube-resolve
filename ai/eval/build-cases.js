@@ -8,12 +8,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..', '..');
+const { withSettings } = require('../../tests/unit/_settings');
 const code = (f) => fs.readFileSync(path.join(ROOT, 'workflows', 'code', f), 'utf8');
 const fixture = (n) => JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'kubernetes', n + '.json'), 'utf8'));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 function diagnose(incident, responses) {
-  const plan = new Function('$input', '$', code('6-diagnose-plan.js'))({ first: () => ({ json: incident }), all: () => [{ json: incident }] }, () => ({})).map((i) => i.json);
+  const plan = new Function('$input', '$', code('6-diagnose-plan.js'))({ first: () => ({ json: incident }), all: () => [{ json: incident }] }, withSettings(() => ({}))).map((i) => i.json);
   const missing = { statusCode: 500, body: { message: 'no fixture' } };
   const inputs = plan.map((r) => ({ json: responses[r.key] || missing }));
   const $ = (name) => {

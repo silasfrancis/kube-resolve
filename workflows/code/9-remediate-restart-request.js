@@ -4,7 +4,8 @@
 // Output: { skip: true, reason } when the guards said no, otherwise everything the next nodes need:
 //   action_id, dry_run, namespace, name, deployment_url, patch_body_json, restarted_at.
 // The restart is the same thing `kubectl rollout restart` does: a new timestamp annotation on the pod template.
-const K8S = 'https://kube-resolve-control-plane:6443';
+const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
+const K8S = S.k8s.api_url;
 const NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const a = $input.first().json;
 

@@ -5,7 +5,8 @@
 // It does what `kubectl rollout undo` does: take the pod template of the newest ReplicaSet older than the current one, remove the
 // pod-template-hash label, and replace /spec/template of the Deployment with it (a JSON patch). Nothing comes from the AI.
 // When something cannot be read, params_json is '{}' and the database guard answers bad_params, so the refusal is recorded.
-const K8S = 'https://kube-resolve-control-plane:6443';
+const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
+const K8S = S.k8s.api_url;
 const NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const t = $('Load target').first().json;
 const [kind, name] = String(t.workload).split('/');

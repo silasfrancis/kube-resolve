@@ -1,10 +1,12 @@
 // Code node "Validate and split"  |  Mode: Run Once for All Items  |  Language: JavaScript
-// Input : the Webhook node item (json.body is the Alertmanager v4 payload).
+// Input : the Webhook node item (json.body is the Alertmanager v4 payload), read by node name because the node Settings sits in between.
+// Shared values (cluster name) come from workflow 17 settings, node "Settings".
 // Output: one item per alert, with what the later nodes need. Throws on a malformed payload
 //         (the Error Workflow from Phase 7 will report it; Alertmanager already got its 200).
-const CLUSTER = 'kube-resolve';   // later read from workflow 13 config
+const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
+const CLUSTER = S.cluster.name;
 
-const payload = $input.first().json.body;
+const payload = $('Alertmanager webhook').first().json.body;
 if (!payload || typeof payload !== 'object') throw new Error('payload is not a JSON object');
 if (String(payload.version) !== '4') throw new Error('unsupported Alertmanager payload version: ' + payload.version);
 if (!Array.isArray(payload.alerts) || payload.alerts.length === 0) throw new Error('payload has no alerts');

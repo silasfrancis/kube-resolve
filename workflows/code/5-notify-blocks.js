@@ -7,8 +7,9 @@
 // kr_reject, value `<approval id>:<incident id>`; 07 approval-callback reads them); afterwards it says who decided.
 // AI (Phase 6): its own section, separate from the evidence, always labelled as unverified. When the model could not be used the
 // message says so and the deterministic findings above are all there is.
-const SLACK_CHANNEL_ID = 'C0000000000';        // REPLACE with the channel ID (not the name); later from workflow 13
-const GRAFANA_URL = 'http://localhost:3000';   // REPLACE; reach Grafana by port-forward unless you expose it
+const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
+const SLACK_CHANNEL_ID = S.slack.alerts_channel_id;
+const GRAFANA_URL = S.urls.grafana;
 
 const i = $input.item.json;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

@@ -5,9 +5,10 @@
 //   target 'k8s'     -> HTTP node "K8s requests"     (credential k8s-diagnose)
 //   target 'metrics' -> HTTP node "Metrics requests" (no credential: never send the ServiceAccount token to Prometheus or Loki)
 // Nothing here changes the cluster. Every name is validated before it is put in a URL or a query.
-const K8S = 'https://kube-resolve-control-plane:6443';
-const PROM = 'http://kube-resolve-control-plane:30090';
-const LOKI = 'http://kube-resolve-control-plane:30310';
+const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
+const K8S = S.k8s.api_url;
+const PROM = S.prometheus.url;
+const LOKI = S.loki.url;
 const MAX_PODS = 3;            // pods investigated one by one; the namespace pod list covers the rest
 const LOOKBACK_MIN = 30;       // metric and log window
 

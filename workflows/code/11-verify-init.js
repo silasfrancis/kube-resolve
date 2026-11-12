@@ -3,8 +3,9 @@
 // Input : the Postgres node "Load verify context" (sql/verify-load.sql) and the policy from workflow 13 config, node "Config".
 // Output: one item with everything the loop needs: the three request URLs, the deadline and the before-state, and (Phase 8) the action type and, for scale, the target replica count.
 //   The deadline counts from when the action finished, so a slow restart does not eat into the check window.
-const PROM = 'http://kube-resolve-control-plane:30090';
-const K8S = 'https://kube-resolve-control-plane:6443';
+const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
+const PROM = S.prometheus.url;
+const K8S = S.k8s.api_url;
 const NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const WINDOW_MIN = 3;    // "no restarts in the last 3 minutes" counts as stable
 

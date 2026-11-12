@@ -10,8 +10,9 @@
 //         exactly like 01 ingest. ok false: `usage` is the text to show the person.
 // The alert type is optional and defaults to DeploymentUnavailable, the type whose diagnosis needs no pod names.
 // PVCPending is not offered: it needs a pvc workload, and this command takes Deployments only.
-const CLUSTER = 'kube-resolve';             // same constant as 1-validate-split.js
-const REOPEN_WINDOW_MINUTES = 30;           // same constant as 4-build-record.js
+const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
+const CLUSTER = S.cluster.name;
+const REOPEN_WINDOW_MINUTES = S.incident.reopen_window_minutes;
 const TYPES = ['DeploymentUnavailable', 'CrashLoopBackOff', 'ImagePullBackOff', 'OOMKilled', 'PodPending', 'HighCPU'];
 const USAGE = 'Usage: `/investigate <namespace>/<deployment> [alert type]`, for example `/investigate workloads/chaos-app`. ' +
   `Alert type is one of ${TYPES.join(', ')} (default ${TYPES[0]}).`;
