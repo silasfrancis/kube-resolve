@@ -46,7 +46,7 @@ need(
 
 // Kubernetes API
 need(
-  'k8s.api_url',
+  'cluster.api_url',
   isUrl,
   'must be a valid HTTP(S) URL without a trailing slash'
 );
