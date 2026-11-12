@@ -6,7 +6,7 @@
 //   target 'metrics' -> HTTP node "Metrics requests" (no credential: never send the ServiceAccount token to Prometheus or Loki)
 // Nothing here changes the cluster. Every name is validated before it is put in a URL or a query.
 const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
-const K8S = S.k8s.api_url;
+const K8S = S.cluster.api_url;
 const PROM = S.prometheus.url;
 const LOKI = S.loki.url;
 const MAX_PODS = 3;            // pods investigated one by one; the namespace pod list covers the rest
