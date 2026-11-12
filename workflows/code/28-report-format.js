@@ -29,6 +29,6 @@ const lines = [
   `Workflow errors: ${n(r.workflow_errors)}`,
 ];
 if (top.length) lines.push(`Most frequent alerts: ${top.map((t) => `${t.alert_type} ${n(t.n)}`).join(', ')}`);
-lines.push(`<${S.urls.grafana}|Grafana>`);
+lines.push(`<${S.urls.grafana_public}|Grafana>`);
 
 return [{ json: { text: lines.join('\n') } }];
