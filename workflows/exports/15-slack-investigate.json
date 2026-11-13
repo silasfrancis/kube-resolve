@@ -1,0 +1,604 @@
+{
+  "name": "15-slack-investigate",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "slack-investigate",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        -240
+      ],
+      "id": "71b012dc-2779-44e0-aa13-4ce112ce6a30",
+      "name": "Webhook",
+      "webhookId": "4011f50b-b5f7-470c-8815-fe6caf3f418c"
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        -240
+      ],
+      "id": "38c14cc8-a5b0-49ec-b567-0f2fbb3eebad",
+      "name": "Raw body to text"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "sKAJq1NTU9aNTyTV",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/sKAJq1NTU9aNTyTV",
+          "cachedResultName": "14-slack-verify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "raw_body": "={{ $json.data }}",
+            "timestamp": "={{ $('Webhook').item.json.headers['x-slack-request-timestamp'] }}",
+            "signature": "={{ $('Webhook').item.json.headers['x-slack-signature'] }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "raw_body",
+              "displayName": "raw_body",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "signature",
+              "displayName": "signature",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        448,
+        -240
+      ],
+      "id": "a965376d-ee4b-4f65-b3aa-7c124578315e",
+      "name": "Verify signature"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "79c1c656-8b3e-48fc-bfea-36d4eadb4395",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        -240
+      ],
+      "id": "8fb3cc0b-7219-4f79-8d4d-9abc890687e3",
+      "name": "Signature ok?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Parse command\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 15 slack-investigate, after the signature was verified. A slash command arrives as a normal form body\n// (command, text, user_id, user_name, channel_id, response_url ...).\n// Usage: /investigate <namespace>/<deployment> [alert type]\n// Input : node \"Raw body to text\" (property `data`). Tests may add a node \"Execute Workflow Trigger\" with a `now` ISO string.\n// Output: one item. ok true: the same record shape 01 ingest builds (fingerprint_input, status 'firing', cluster,\n//         namespace, workload, alert_type, severity 'info', source 'slack', group_key, summary, starts_at, pods [],\n//         labels, workload_resolved, reopen_window_minutes) plus `slack` { user_id, user_name, channel_id,\n//         response_url }. The Crypto node after this one hashes fingerprint_input (SHA256, hex) into \"fingerprint\",\n//         exactly like 01 ingest. ok false: `usage` is the text to show the person.\n// The alert type is optional and defaults to DeploymentUnavailable, the type whose diagnosis needs no pod names.\n// PVCPending is not offered: it needs a pvc workload, and this command takes Deployments only.\nconst S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)\nconst CLUSTER = S.cluster.name;\nconst REOPEN_WINDOW_MINUTES = S.incident.reopen_window_minutes;\nconst TYPES = ['DeploymentUnavailable', 'CrashLoopBackOff', 'ImagePullBackOff', 'OOMKilled', 'PodPending', 'HighCPU'];\nconst USAGE = 'Usage: `/investigate <namespace>/<deployment> [alert type]`, for example `/investigate workloads/chaos-app`. ' +\n  `Alert type is one of ${TYPES.join(', ')} (default ${TYPES[0]}).`;\n\nconst raw = String($('Raw body to text').first().json.data ?? '');\nconst decode = (x) => { try { return decodeURIComponent(String(x).replace(/\\+/g, ' ')); } catch (e) { return ''; } };\nconst form = {};\nfor (const pair of raw.split('&')) {\n  if (!pair) continue;\n  const at = pair.indexOf('=');\n  form[decode(at < 0 ? pair : pair.slice(0, at))] = decode(at < 0 ? '' : pair.slice(at + 1));\n}\nconst slack = {\n  user_id: form.user_id || '',\n  user_name: String(form.user_name || form.user_id || 'unknown').slice(0, 80),\n  channel_id: form.channel_id || null,\n  response_url: String(form.response_url || '').startsWith('https://hooks.slack.com/') ? form.response_url : null,\n};\nconst refuse = (usage) => [{ json: { ok: false, usage, slack } }];\n\nif (!/^[UW][A-Z0-9]{2,}$/.test(slack.user_id)) return refuse('Could not tell who sent this command.');\nconst parts = String(form.text || '').trim().split(/\\s+/).filter(Boolean);\nif (parts.length < 1 || parts.length > 2) return refuse(USAGE);\nconst m = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\\/([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)$/.exec(parts[0]);\nif (!m) return refuse(`\\`${parts[0].slice(0, 80)}\\` is not <namespace>/<deployment> (lowercase letters, digits and dashes). ${USAGE}`);\nconst type = parts[1] || TYPES[0];\nif (!TYPES.includes(type)) return refuse(`Unknown alert type \\`${type.slice(0, 40)}\\`. ${USAGE}`);\n\nconst namespace = m[1];\nconst workload = `deployment/${m[3]}`;\nlet now;   // only tests pass a clock; this workflow starts from a Webhook, so the trigger node may not exist\ntry { now = $('Execute Workflow Trigger').first().json.now; } catch (e) { now = undefined; }\nreturn [{\n  json: {\n    ok: true,\n    fingerprint_input: [CLUSTER, namespace, workload, type].join('|'),\n    status: 'firing',\n    cluster: CLUSTER,\n    namespace,\n    workload,\n    alert_type: type,\n    severity: 'info',\n    source: 'slack',\n    group_key: null,\n    summary: `Manual investigation requested by ${slack.user_name} (${slack.user_id}) with /investigate`,\n    starts_at: now ? new Date(Date.parse(now)).toISOString() : new Date().toISOString(),\n    pods: [],\n    labels: { requested_by: slack.user_id, command: '/investigate' },\n    workload_resolved: true,\n    reopen_window_minutes: REOPEN_WINDOW_MINUTES,\n    slack,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        -240
+      ],
+      "id": "0b316423-4c23-4b9d-a5e7-9dfaabb45df1",
+      "name": "Parse command"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ea5333aa-5355-4d12-8185-23a9e7be312e",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1344,
+        -240
+      ],
+      "id": "a64243d5-0e79-4eb0-aca7-edcd473dd77b",
+      "name": "Parse ok?f"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { response_type: 'ephemeral', text: $json.usage } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1568,
+        -240
+      ],
+      "id": "9433e3a0-eba4-47b3-9755-21d71eee4141",
+      "name": "Respond usage"
+    },
+    {
+      "parameters": {
+        "value": "={{ $json.fingerprint_input }}",
+        "dataPropertyName": "fingerprint"
+      },
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        -240
+      ],
+      "id": "c9c9e889-baa0-4ec8-ae70-624359a505af",
+      "name": "Fingerprint"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 15 slack-investigate, node \"Allowed?\". One parameter: Slack user id.\n-- Returns one row: allowed (true when the user is listed in policy approvals.approvers). Policy is read for this\n-- application only. An empty or missing list allows nobody.\nSELECT coalesce((SELECT value->'approvers' FROM policy_config WHERE app = 'kube-resolve' AND key = 'approvals') @> to_jsonb($1::text),\n                false) AS allowed;",
+        "options": {
+          "queryReplacement": "={{ [$json.slack.user_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2016,
+        -240
+      ],
+      "id": "ecc56770-b31f-42a1-ac9e-abc734ace72d",
+      "name": "Allowed?",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "3ef32a31-2525-4c5c-9abc-3900b9376f7c",
+              "leftValue": "={{ $json.allowed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2240,
+        -240
+      ],
+      "id": "6ed4587f-87ca-492e-91e6-4f4ebfd1958b",
+      "name": "Is allowed?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"response_type\": \"ephemeral\", \"text\": \"Only people on the approver list can run /investigate.\" }",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2464,
+        -144
+      ],
+      "id": "536419d4-190a-42b4-9739-e6154a1d15c3",
+      "name": "Respond not allowed"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { response_type: 'ephemeral', text: 'Investigation requested for ' + $('Fingerprint').item.json.namespace + '/' + $('Fingerprint').item.json.workload.replace('deployment/', '') + ' (' + $('Fingerprint').item.json.alert_type + '). If one is already open, follow its Slack message.' } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2464,
+        -336
+      ],
+      "id": "ef25670d-a023-4c70-b157-5dbc4ae91f1d",
+      "name": "Respond ack"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 01 ingest, firing path. One Postgres node (\"Execute Query\"), one parameter:\n--   $1 = the record built by \"Build record\", as one JSON string.\n--   Query Parameters (use the array form so commas in the JSON are not split):  {{ [JSON.stringify($json)] }}\n-- Returns one row: incident_id, outcome ('created' | 'reopened' | 'duplicate').\n-- incident_id is NULL only when two executions race to create the same incident and the other one won;\n-- treat that as 'duplicate' (the winner starts the orchestrator).\nWITH a AS (\n  SELECT $1::jsonb AS j\n),\nexisting AS (                      -- an open incident for this fingerprint = duplicate alert\n  SELECT i.id, i.status\n  FROM incidents i, a\n  WHERE i.fingerprint = a.j->>'fingerprint' AND i.status <> 'resolved'\n),\nreopened AS (                      -- recurrence inside the reopen window = reopen, not a new incident\n  UPDATE incidents i\n  SET status = 'new', resolved_at = NULL, reopen_count = i.reopen_count + 1\n  FROM a\n  WHERE NOT EXISTS (SELECT 1 FROM existing)\n    AND i.id = (\n      SELECT r.id FROM incidents r\n      WHERE r.fingerprint = a.j->>'fingerprint'\n        AND r.status = 'resolved'\n        AND r.resolved_at > now() - make_interval(mins => (a.j->>'reopen_window_minutes')::int)\n      ORDER BY r.resolved_at DESC\n      LIMIT 1\n    )\n  RETURNING i.id\n),\ncreated AS (\n  INSERT INTO incidents (fingerprint, severity, source, cluster, namespace, workload, alert_type, group_key, started_at)\n  SELECT a.j->>'fingerprint', a.j->>'severity', a.j->>'source', a.j->>'cluster', a.j->>'namespace',\n         a.j->>'workload', a.j->>'alert_type', a.j->>'group_key',\n         coalesce((a.j->>'starts_at')::timestamptz, now())\n  FROM a\n  WHERE NOT EXISTS (SELECT 1 FROM existing) AND NOT EXISTS (SELECT 1 FROM reopened)\n  ON CONFLICT (fingerprint) WHERE status <> 'resolved' DO NOTHING\n  RETURNING id\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT e.id, 'alert_update', 'system', '01-ingest', e.status, e.status,\n         jsonb_build_object('alert_status', 'firing', 'pods', a.j->'pods', 'summary', a.j->>'summary')\n  FROM existing e, a\n  UNION ALL\n  SELECT r.id, 'state_change', 'system', '01-ingest', 'resolved', 'new',\n         jsonb_build_object('reason', 'recurrence inside reopen window', 'pods', a.j->'pods', 'summary', a.j->>'summary')\n  FROM reopened r, a\n  UNION ALL\n  SELECT c.id, 'state_change', 'system', '01-ingest', NULL, 'new',\n         jsonb_build_object('reason', 'alert received', 'pods', a.j->'pods', 'summary', a.j->>'summary',\n                            'labels', a.j->'labels', 'workload_resolved', a.j->'workload_resolved')\n  FROM created c, a\n  RETURNING incident_id\n)\nSELECT\n  coalesce((SELECT id FROM reopened), (SELECT id FROM created), (SELECT id FROM existing)) AS incident_id,\n  CASE WHEN EXISTS (SELECT 1 FROM reopened) THEN 'reopened'\n       WHEN EXISTS (SELECT 1 FROM created)  THEN 'created'\n       ELSE 'duplicate' END AS outcome;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($('Fingerprint').item.json)] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2688,
+        -336
+      ],
+      "id": "93b40261-04b0-47d3-b9bb-6652129acc1a",
+      "name": "Upsert incident",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "05b568d2-58c4-4723-971e-bf9a52535f1d",
+              "leftValue": "={{ $json.outcome }}",
+              "rightValue": "created",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2912,
+        -336
+      ],
+      "id": "204784ac-7e37-45f6-9ca5-a7d7d6273c59",
+      "name": "Start investigation?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "rElw0kvPloR42nPr",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/rElw0kvPloR42nPr",
+          "cachedResultName": "02-orchestrator"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($json.incident_id) }}"
+          },
+          "matchingColumns": [
+            "incident_id"
+          ],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        3136,
+        -336
+      ],
+      "id": "e3b8bf34-8feb-431e-8679-0915e946a984",
+      "name": "Orchestrate"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "e1f37FcqpwtmT5rD",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/e1f37FcqpwtmT5rD",
+          "cachedResultName": "17-settings"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        896,
+        -240
+      ],
+      "id": "e8f4b3fb-4ce7-48e5-918a-d482b92ce328",
+      "name": "Settings"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Raw body to text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Raw body to text": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature ok?": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse command": {
+      "main": [
+        [
+          {
+            "node": "Parse ok?f",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse ok?f": {
+      "main": [
+        [
+          {
+            "node": "Respond usage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond usage": {
+      "main": [
+        [
+          {
+            "node": "Fingerprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fingerprint": {
+      "main": [
+        [
+          {
+            "node": "Allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Allowed?": {
+      "main": [
+        [
+          {
+            "node": "Is allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is allowed?": {
+      "main": [
+        [
+          {
+            "node": "Respond ack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond not allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond ack": {
+      "main": [
+        [
+          {
+            "node": "Upsert incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert incident": {
+      "main": [
+        [
+          {
+            "node": "Start investigation?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start investigation?": {
+      "main": [
+        [
+          {
+            "node": "Orchestrate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Parse command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "6e63b51a-4db6-4c50-95d0-10d0605d8a58",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "1y6ibZwtUW7P8x1c",
+  "tags": []
+}

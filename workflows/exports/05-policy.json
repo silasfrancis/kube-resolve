@@ -1,0 +1,200 @@
+{
+  "name": "05-policy",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "incident_id",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "7add7ed1-4175-4834-81c4-2244e117489e",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "UV0B2z1YHybFfzYI",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/UV0B2z1YHybFfzYI",
+          "cachedResultName": "13-config"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        0
+      ],
+      "id": "dd8e7659-e6a9-4b5b-85e3-f9aa096c278d",
+      "name": "Config"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 05 policy, node \"Load context\". One parameter: the incident id.\n-- One row: the incident, the newest hints evidence, the workload's recent actions (last 24 hours) as a JSON array, and\n-- the newest AI analysis of the incident (Phase 6; null when none). The policy snippet applies cooldown and attempt limits\n-- to the actions, and decides whether the analysis may be used, so the rules stay in policy.yaml.\nSELECT i.id AS incident_id, i.cluster, i.namespace, i.workload, i.alert_type, i.status, i.attempt_count,\n       (SELECT ev.payload FROM evidence ev\n        WHERE ev.incident_id = i.id AND ev.kind = 'hints'\n        ORDER BY ev.id DESC LIMIT 1) AS hints,\n       coalesce((SELECT jsonb_agg(jsonb_build_object('action_type', a.action_type, 'status', a.status,\n                                                     'dry_run', a.dry_run, 'requested_at', a.requested_at)\n                                  ORDER BY a.requested_at DESC)\n                 FROM actions a\n                 WHERE a.cluster = i.cluster AND a.namespace = i.namespace AND a.workload = i.workload\n                   AND a.requested_at > now() - interval '24 hours'), '[]'::jsonb) AS recent_actions,\n       (SELECT jsonb_build_object('id', an.id, 'status', an.validation_status, 'output', an.output,\n                                  'created_at', an.created_at, 'prompt_version', an.prompt_version, 'model', an.model,\n                                  'reason', an.validation_errors->>'reason')\n        FROM ai_analyses an WHERE an.incident_id = i.id\n        ORDER BY an.id DESC LIMIT 1) AS ai\nFROM incidents i\nWHERE i.id = $1;",
+        "options": {
+          "queryReplacement": "={{ [$('Execute Workflow Trigger').item.json.incident_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        0
+      ],
+      "id": "68a05d7f-b66e-43ce-9712-f9abe0e0396b",
+      "name": "Load context",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Decide\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 05 policy. Pure rules, no AI and no network: the same input always gives the same decision.\n// Input : the Postgres node \"Load context\" (sql/policy-context.sql) and the policy from workflow 13 config, node \"Config\"\n//         (its envelope: ok, data.policy). An optional `now` (ISO string) on the input item makes the cooldown testable.\n// Output: one item { incident_id, decision, proposed_action, action, params, dry_run, reasons, notes, source, ai }\n//   decision: auto_remediate | needs_approval | notify_only | escalate\n//   action  : the action to run (only set for auto_remediate and needs_approval)\n//   reasons : every rule that said no, as { code, detail }; empty when the action is allowed\n//   notes   : things that changed the decision without forbidding it (ai_disagrees, ai_proposal_needs_approval)\n//   source  : where the action came from, 'alert_actions' (policy.yaml) or 'ai' (a proposal; needs a person's approval)\n//   ai      : what the analysis was and whether it was used { status, used, category, confidence, proposed_action, relation }\n// AI (Phase 6, policy heading `ai`): the model only recommends. The analysis can make a decision SAFER, never freer:\n//   - its category can block an action (same list as the hints category: actions.<name>.blocked_categories);\n//   - when it disagrees with the proposed action, an automatic action becomes one that needs approval;\n//   - in mode `propose`, when alert_actions has no action for the alert type, it may propose one, and that always needs approval.\n//   An analysis is ignored (status shown, nothing changes) when it is not valid, or below ai.min_confidence. AI params are never used.\n// The rules live in policies/kube-resolve/policy.yaml. The database guards in sql/action-request.sql repeat the hard ones.\nconst cfg = $('Config').first().json.data.policy;\nconst inc = $input.first().json;\nconst now = inc.now ? Date.parse(inc.now) : Date.now();\n\nconst reasons = [];\nconst no = (code, detail) => reasons.push({ code, detail });\nconst notes = [];\nconst note = (code, detail) => notes.push({ code, detail });\n\nlet hints = inc.hints;\nif (typeof hints === 'string') { try { hints = JSON.parse(hints); } catch (e) { hints = null; } }\nconst category = (hints && hints.likely_category) || 'unknown';\nconst topHint = hints && Array.isArray(hints.hints) && hints.hints[0] ? `${hints.hints[0].code}: ${hints.hints[0].detail}` : 'no specific finding';\n\n// ---- the AI analysis (see the header): decide first whether it may be used at all\nconst ENUM = ['restart', 'scale', 'rollback', 'diagnostic_job'];\nconst RANK = { low: 1, medium: 2, high: 3 };\nconst aiCfg = cfg.ai || {};\nlet an = inc.ai;\nif (typeof an === 'string') { try { an = JSON.parse(an); } catch (e) { an = null; } }\nconst ai = { status: 'off', used: false, category: null, confidence: null, proposed_action: null, relation: 'none' };\nlet aiOut = null;\nif (aiCfg.enabled === true) {\n  if (!an || !an.status) ai.status = 'not_run';\n  else if (an.status !== 'valid' || !an.output || typeof an.output !== 'object') ai.status = an.status === 'valid' ? 'invalid' : an.status;\n  else {\n    aiOut = an.output;\n    ai.category = aiOut.category || null; ai.confidence = aiOut.confidence || null; ai.proposed_action = aiOut.proposed_action || null;\n    if ((RANK[aiOut.confidence] || 0) < (RANK[aiCfg.min_confidence] || 2)) { ai.status = 'low_confidence'; aiOut = null; }\n    else { ai.status = 'valid'; ai.used = true; }\n  }\n}\n\nconst ks = cfg.kill_switch || {};\nif (ks.enabled) no('kill_switch', ks.reason || 'the kill switch is on');\nif (!['investigating', 'analyzed'].includes(inc.status)) no('incident_not_open', `incident is ${inc.status}`);\n\nlet proposed = (cfg.alert_actions || {})[inc.alert_type] || 'none';\nlet source = 'alert_actions';\n// in mode propose the AI may fill a gap: an alert type with no action of its own. Only the four allowlisted actions qualify.\nif (proposed === 'none' && ai.used && aiCfg.mode === 'propose' && ENUM.includes(aiOut.proposed_action)) {\n  proposed = aiOut.proposed_action;\n  source = 'ai';\n}\nif (ai.used) {\n  const want = aiOut.proposed_action;\n  ai.relation = want === proposed ? 'agrees' : (want === 'none' ? 'says_none' : 'differs');\n}\nlet act = null;\nif (proposed === 'none') {\n  no('no_action_for_alert_type', `${inc.alert_type} has no automated action`);\n} else {\n  act = (cfg.actions || {})[proposed];\n  if (!act || !act.enabled) no('action_disabled', `${proposed} is not enabled`);\n  // allowed_workloads: per cluster and namespace, a list of exact names or patterns with `*` (the same rule as sql/action-request.sql)\n  const matches = (pattern, name) => new RegExp('^' + String(pattern).replace(/[^a-z0-9*\\/-]/g, '\\\\$&').replace(/\\*/g, '[a-z0-9-]*') + '$').test(name);\n  const allowed = (cfg.allowed_workloads || []).some((w) => w.cluster === inc.cluster && w.namespace === inc.namespace &&\n    Array.isArray(w.workloads) && w.workloads.some((pat) => matches(pat, inc.workload)));\n  if (!allowed) no('not_allowlisted', `${inc.cluster}/${inc.namespace}/${inc.workload} is not in allowed_workloads`);\n  if (!String(inc.workload).startsWith('deployment/')) no('not_a_deployment', `${inc.workload} is not a Deployment`);\n  if (act && (act.blocked_categories || []).includes(category)) {\n    no('cause_not_fixable_by_action', `the diagnosis points to ${category} (${topHint}); ${proposed} does not fix that`);\n  } else if (act && ai.used && ai.category !== 'unknown' && (act.blocked_categories || []).includes(ai.category)) {\n    no('cause_not_fixable_by_action', `the AI diagnosis points to ${ai.category} (${ai.confidence} confidence); ${proposed} does not fix that`);\n  }\n  if (act) {\n    const cooldownMs = Number(act.cooldown_minutes || 0) * 60000;\n    const recent = (inc.recent_actions || []).filter((a) =>\n      a.action_type === proposed && !a.dry_run && ['executing', 'succeeded', 'failed'].includes(a.status) &&\n      now - Date.parse(a.requested_at) < cooldownMs);\n    if (recent.length) {\n      const mins = Math.max(0, Math.round((now - Date.parse(recent[0].requested_at)) / 60000));\n      no('cooldown', `${proposed} ran ${mins} min ago, cooldown is ${act.cooldown_minutes} min`);\n    }\n    if (Number(inc.attempt_count) >= Number(act.max_attempts || 1)) {\n      no('max_attempts', `${inc.attempt_count} attempts already made, maximum is ${act.max_attempts}`);\n    }\n  }\n}\n\n// an AI proposal that policy refuses is recorded as such (this is what the eval counts as \"blocked by policy\")\nif (source === 'ai' && reasons.some((r) => !['kill_switch', 'incident_not_open'].includes(r.code))) {\n  no('ai_proposal_not_allowed', `the AI proposed ${proposed} but policy does not allow it (${reasons.map((r) => r.code).join(', ')})`);\n}\n\nlet decision;\nconst codes = reasons.map((r) => r.code);\nif (reasons.length === 0) {\n  decision = act.mode === 'auto' ? 'auto_remediate' : act.mode === 'approval' ? 'needs_approval' : 'notify_only';\n  if (decision === 'notify_only') no('mode_notify_only', `${proposed} is set to notify_only`);\n  // the model can only lower autonomy: a proposal it made itself, or an action it disagrees with, goes to a person\n  if (decision === 'auto_remediate' && source === 'ai') {\n    decision = 'needs_approval';\n    note('ai_proposal_needs_approval', `${proposed} was proposed by the AI, so a person has to approve it`);\n  } else if (decision === 'auto_remediate' && ai.relation !== 'agrees' && ai.used) {\n    decision = 'needs_approval';\n    note('ai_disagrees', ai.relation === 'says_none' ? `the AI sees no safe action (${ai.category}, ${ai.confidence} confidence); a person has to approve ${proposed}` : `the AI suggests ${ai.proposed_action} instead of ${proposed}; a person has to approve ${proposed}`);\n  }\n} else if (codes.includes('max_attempts') && !codes.some((c) => c === 'kill_switch' || c === 'incident_not_open')) {\n  decision = 'escalate';\n} else {\n  decision = 'notify_only';\n}\nconst acting = decision === 'auto_remediate' || decision === 'needs_approval';\n\nreturn [{\n  json: {\n    incident_id: inc.incident_id,\n    decision,\n    proposed_action: proposed,\n    action: acting ? proposed : null,\n    params: {},   // never taken from the AI; parameters for scale and the others arrive with their workflows (Phase 8)\n    dry_run: (cfg.dry_run || {}).enabled !== false,\n    reasons,\n    notes,\n    source,\n    ai,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "86588b7c-7cba-49fd-b50e-2730dad3e9d4",
+      "name": "Decide"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 05 policy, node \"Record decision\". Two parameters: the incident id and the decision as a JSON string.\n-- Writes the decision and its reasons to the timeline. An incident that is still 'investigating' becomes 'analyzed'.\n-- Returns one row: incident_id, status.\nWITH cur AS (\n  SELECT id, status FROM incidents WHERE id = $1 FOR UPDATE\n),\nupd AS (\n  UPDATE incidents i SET status = 'analyzed'\n  FROM cur WHERE i.id = cur.id AND cur.status = 'investigating'\n  RETURNING i.id\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT cur.id, 'decision', 'system', '05-policy',\n         cur.status, CASE WHEN EXISTS (SELECT 1 FROM upd) THEN 'analyzed' ELSE cur.status END,\n         $2::jsonb\n  FROM cur\n  RETURNING incident_id\n)\nSELECT cur.id AS incident_id,\n       CASE WHEN EXISTS (SELECT 1 FROM upd) THEN 'analyzed' ELSE cur.status END AS status\nFROM cur;\n",
+        "options": {
+          "queryReplacement": "={{ [$('Decide').item.json.incident_id, JSON.stringify($('Decide').item.json)] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        896,
+        0
+      ],
+      "id": "21a65370-8854-44dd-b6cd-5db8bcf950c0",
+      "name": "Record decision",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { ok: true, data: $('Decide').first().json, error: null } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "1a1d4a17-780d-49b9-b163-57ddcd83336b",
+      "name": "Return"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Load context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load context": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Record decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record decision": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "24242c3c-5adb-49cc-92f6-b2b9002bde11",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "HZo966IaXvmZsyEp",
+  "tags": []
+}

@@ -1,0 +1,100 @@
+{
+  "name": "17-settings",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "bd6564f5-de75-477b-879f-7aff310473a6",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"cluster\":    { \"name\": \"kube-resolve\", \"api_url\": \"https://kube-resolve-control-plane:6443\" },\n  \"prometheus\": { \"url\": \"http://kube-resolve-control-plane:30090\" },\n  \"loki\":       { \"url\": \"http://kube-resolve-control-plane:30310\" },\n  \"incident\":   { \"reopen_window_minutes\": 30 },\n  \"slack\":      { \"alerts_channel_id\": \"C0CC3161XU4\" },\n  \"urls\":       { \"grafana_public\": \"https://grafana.lefrancis.org\", \"prometheus_public\": \"https://prometheus.lefrancis.org\" }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "e5e84db0-c1ab-4451-ac49-2004259a7d1b",
+      "name": "Values"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Code node: Check and return\n// Mode: Run Once for All Items\n\nconst s = $input.first().json;\nconst problems = [];\n\nconst get = (path) =>\n  path.split('.').reduce(\n    (obj, key) => obj == null ? undefined : obj[key],\n    s\n  );\n\nconst isPresent = (v) =>\n  v !== undefined && v !== null && v !== '';\n\nconst need = (path, test, hint) => {\n  const v = get(path);\n\n  if (!isPresent(v)) {\n    problems.push(`${path}: missing`);\n    return;\n  }\n\n  if (!test(v)) {\n    problems.push(`${path}: ${hint}`);\n  }\n};\n\n// URL validation\nconst isUrl = (v) => {\n  if (typeof v !== 'string') return false;\n\n  const pattern = /^https?:\\/\\/[a-zA-Z0-9.-]+(?::\\d{1,5})?(?:\\/[^\\s]*)?$/;\n\n  return pattern.test(v) && !v.endsWith('/');\n};\n\n// Cluster name\nneed(\n  'cluster.name',\n  v => typeof v === 'string' &&\n       /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(v),\n  'must be a valid lowercase cluster name'\n);\n\n// Kubernetes API\nneed(\n  'cluster.api_url',\n  isUrl,\n  'must be a valid HTTP(S) URL without a trailing slash'\n);\n\n// Prometheus\nneed(\n  'prometheus.url',\n  isUrl,\n  'must be a valid HTTP(S) URL without a trailing slash'\n);\n\n// Loki\nneed(\n  'loki.url',\n  isUrl,\n  'must be a valid HTTP(S) URL without a trailing slash'\n);\n\n// Incident configuration\nneed(\n  'incident.reopen_window_minutes',\n  v => Number.isInteger(v) && v >= 1 && v <= 10080,\n  'must be an integer between 1 and 10080'\n);\n\n// Slack\nneed(\n  'slack.alerts_channel_id',\n  v => typeof v === 'string' &&\n       /^[CGD][A-Z0-9]{8,}$/.test(v) &&\n       v !== 'C0000000000',\n  'must be a valid Slack channel ID'\n);\n\n// Public Grafana URL\nneed(\n  'urls.grafana_public',\n  isUrl,\n  'must be a valid HTTP(S) URL without a trailing slash'\n);\n\n// Optional Prometheus public URL\nconst prometheusPublic = get('urls.prometheus_public');\n\nif (isPresent(prometheusPublic) && !isUrl(prometheusPublic)) {\n  problems.push(\n    'urls.prometheus_public: must be a valid HTTP(S) URL without a trailing slash'\n  );\n}\n\n// Fail if required settings are invalid\nif (problems.length) {\n  throw new Error('Settings invalid: ' + problems.join('; '));\n}\n\n// Return the complete settings object, including unknown/new properties\nreturn [{\n  json: {\n    ok: true,\n    data: s,\n    error: null\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "a3223446-366e-4397-a1b5-46132729c069",
+      "name": "Check and return"
+    },
+    {
+      "parameters": {
+        "content": "input none; output { ok, data, error } with the groups above; failure: throws settings invalid: <names> and the caller fails with it. cluster.name and incident.reopen_window_minutes are \"change with care\": the cluster name is part of every fingerprint, so changing it makes the open incidents look like new ones."
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        288,
+        160
+      ],
+      "typeVersion": 1,
+      "id": "52ffc042-c684-4139-ac83-fb779a37ef1d",
+      "name": "Sticky Note"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Values",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Values": {
+      "main": [
+        [
+          {
+            "node": "Check and return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "f0987534-d0d8-413c-b954-2959bc0c734d",
+  "meta": {
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "e1f37FcqpwtmT5rD",
+  "tags": []
+}

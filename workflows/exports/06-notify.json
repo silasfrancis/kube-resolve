@@ -1,0 +1,329 @@
+{
+  "name": "06-notify",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "incident_id",
+              "type": "number"
+            },
+            {
+              "name": "message_type"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "54e41f86-a7ac-4e71-87c9-e34d28610039",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 06 notify, node \"Load incident\". One parameter: the incident id.\n-- The incident row, the newest hints evidence (likely_category and hints), the evidence count, the latest policy\n-- decision, the latest action, the latest approval, the latest AI analysis (Phase 6), then the latest summary as the LAST column (tests/sql/ingest.sh relies on that).\nSELECT i.*,\n       (SELECT ev.payload FROM evidence ev\n        WHERE ev.incident_id = i.id AND ev.kind = 'hints'\n        ORDER BY ev.id DESC LIMIT 1) AS hints,\n       (SELECT count(*) FROM evidence ev WHERE ev.incident_id = i.id) AS evidence_count,\n       (SELECT e.detail FROM incident_events e\n        WHERE e.incident_id = i.id AND e.event_type = 'decision'\n        ORDER BY e.id DESC LIMIT 1) AS decision,\n       (SELECT jsonb_build_object('action_type', a.action_type, 'status', a.status, 'dry_run', a.dry_run,\n                                  'skipped_reason', a.skipped_reason)\n        FROM actions a WHERE a.incident_id = i.id\n        ORDER BY a.id DESC LIMIT 1) AS last_action,\n       (SELECT jsonb_build_object('id', ap.id, 'status', ap.status, 'action_type', ap.proposed_action,\n                                  'expires_at', ap.expires_at, 'decided_by', ap.decided_by, 'decided_at', ap.decided_at)\n        FROM approvals ap WHERE ap.incident_id = i.id\n        ORDER BY ap.id DESC LIMIT 1) AS approval,\n       (SELECT jsonb_build_object('id', an.id, 'status', an.validation_status, 'output', an.output,\n                                  'prompt_version', an.prompt_version, 'model', an.model, 'created_at', an.created_at,\n                                  'reason', an.validation_errors->>'reason')\n        FROM ai_analyses an WHERE an.incident_id = i.id\n        ORDER BY an.id DESC LIMIT 1) AS ai,\n       (SELECT e.detail->>'summary'\n        FROM incident_events e\n        WHERE e.incident_id = i.id AND e.detail->>'summary' IS NOT NULL\n        ORDER BY e.id DESC LIMIT 1) AS summary\nFROM incidents i\nWHERE i.id = $1;",
+        "options": {
+          "queryReplacement": "={{ [$('Execute Workflow Trigger').item.json.incident_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        0
+      ],
+      "id": "d5fe4816-54d5-4393-a986-4165e48b2bd2",
+      "name": "Load incident",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Code node \"Build Slack message\"  |  Mode: Run Once for Each Item  |  Language: JavaScript\n// Input : the incident row from the Postgres \"Load incident\" node, plus message_type from the workflow trigger.\n// Output: channel, text (fallback), blocks_json (a string for the Slack node's Blocks field), update (bool).\n// Builds the Slack message (use it with sql/notify-load.sql). Sections: Observed, Evidence (the deterministic hints\n// that 03 diagnose stored), Decision (what 05 policy decided and why) and Action (what 08 remediate did).\n// Approval: while an approval is pending the message carries Approve and Reject buttons (action ids kr_approve and\n// kr_reject, value `<approval id>:<incident id>`; 07 approval-callback reads them); afterwards it says who decided.\n// AI (Phase 6): its own section, separate from the evidence, always labelled as unverified. When the model could not be used the\n// message says so and the deterministic findings above are all there is.\nconst S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)\nconst SLACK_CHANNEL_ID = S.slack.alerts_channel_id;\nconst GRAFANA_URL = S.urls.grafana_public;\n\nconst i = $input.item.json;\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst EMOJI = { critical: ':red_circle:', warning: ':large_orange_circle:', info: ':large_blue_circle:' };\n\nconst prefix = EMOJI[i.severity] ? EMOJI[i.severity] + ' ' : '';\nconst title = `${prefix}${i.alert_type}: ${i.workload}`.slice(0, 150);   // header text limit is 150 characters\nconst started = i.started_at ? new Date(i.started_at).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : 'unknown';\nconst reopened = Number(i.reopen_count) > 0 ? ` (reopened ${i.reopen_count}x)` : '';\n\nconst blocks = [\n  { type: 'header', text: { type: 'plain_text', text: title, emoji: true } },\n  {\n    type: 'section',\n    fields: [\n      { type: 'mrkdwn', text: `*Namespace*\\n${esc(i.namespace)}` },\n      { type: 'mrkdwn', text: `*Workload*\\n${esc(i.workload)}` },\n      { type: 'mrkdwn', text: `*Severity*\\n${esc(i.severity)}` },\n      { type: 'mrkdwn', text: `*Status*\\n${esc(i.status)}${reopened}` },\n      { type: 'mrkdwn', text: `*Started*\\n${started}` },\n      { type: 'mrkdwn', text: `*Incident*\\n#${esc(i.id)}` },\n    ],\n  },\n  { type: 'section', text: { type: 'mrkdwn', text: `*Observed*\\n${esc(i.summary || 'No summary on the alert')}` } },\n];\n\n// Evidence: what the diagnose step found, read from the cluster (not from a model).\nlet hp = i.hints;\nif (typeof hp === 'string') { try { hp = JSON.parse(hp); } catch (e) { hp = null; } }\nconst hints = (hp && Array.isArray(hp.hints)) ? hp.hints : [];\nif (hints.length) {\n  const lines = hints.slice(0, 5).map((h) => `\\u2022 \\`${esc(h.code)}\\`: ${esc(h.detail).slice(0, 220)}`);\n  const more = hints.length > 5 ? `\\n_and ${hints.length - 5} more in the incident record_` : '';\n  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Evidence* (likely category: ${esc(hp.likely_category)})\\n${lines.join('\\n')}${more}`.slice(0, 2900) } });\n} else if (Number(i.evidence_count) > 0) {\n  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Evidence*\\nCollected (${esc(i.evidence_count)} items), but nothing conclusive was found.` } });\n} else if (i.status === 'investigating') {\n  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: '*Evidence*\\nInvestigating...' } });\n}\n// AI hypothesis: what the model thought, clearly apart from the observed evidence. Never trusted as fact.\nlet an = i.ai;\nif (typeof an === 'string') { try { an = JSON.parse(an); } catch (e) { an = null; } }\nconst REASONS = { rate_limited: 'rate limited by Gemini', rate_limited_local: 'the local call limit was reached', timeout: 'Gemini timed out',\n  auth_error: 'the Gemini credential was refused', provider_unavailable: 'Gemini was unavailable', provider_error: 'Gemini returned an error' };\nlet aiContext = 'AI analysis not run yet';\nif (an && an.status === 'valid' && an.output && typeof an.output === 'object') {\n  const o = an.output;\n  const refs = Array.isArray(o.evidence_refs) && o.evidence_refs.length ? `\\nBased on: ${o.evidence_refs.slice(0, 8).map((r) => esc(r)).join(', ')}` : '';\n  const suggest = o.proposed_action && o.proposed_action !== 'none' ? `\\nSuggests: ${esc(o.proposed_action)} (policy decides, the AI never acts)` : '\\nSuggests: no action';\n  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: (`*AI hypothesis* (${esc(an.model)}, not verified)\\n${esc(o.diagnosis).slice(0, 500)}\\n` +\n    `Category: ${esc(o.category)}, confidence: ${esc(o.confidence)}${suggest}${refs}\\n_${esc(o.reasoning_summary).slice(0, 600)}_`).slice(0, 2900) } });\n  aiContext = `AI: ${esc(o.category)}, ${esc(o.confidence)} confidence`;\n} else if (an && an.status === 'unavailable') {\n  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*AI hypothesis*\\nNot available (${esc(REASONS[an.reason] || 'the analysis could not be made')}). The findings above come from direct checks only.` } });\n  aiContext = 'AI unavailable';\n} else if (an && an.status === 'invalid') {\n  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: '*AI hypothesis*\\nThe AI answer failed validation and was not used. The findings above come from direct checks only.' } });\n  aiContext = 'AI answer rejected';\n}\n// Decision: the policy's answer and, when it said no, every reason.\nlet dp = i.decision;\nif (typeof dp === 'string') { try { dp = JSON.parse(dp); } catch (e) { dp = null; } }\nif (dp && dp.decision) {\n  const WORDS = { auto_remediate: 'automatic action allowed', needs_approval: 'needs approval', notify_only: 'notify only', escalate: 'escalated to a human' };\n  const act = dp.action ? ` (${esc(dp.action)}${dp.dry_run ? ', dry run' : ''})` : '';\n  const why = Array.isArray(dp.reasons) ? dp.reasons.slice(0, 3).map((r) => `\\n\\u2022 \\`${esc(r.code)}\\`: ${esc(r.detail).slice(0, 200)}`).join('') : '';\n  const notes = Array.isArray(dp.notes) ? dp.notes.slice(0, 2).map((r) => `\\n\\u2022 \\`${esc(r.code)}\\`: ${esc(r.detail).slice(0, 200)}`).join('') : '';\n  const from = dp.source === 'ai' && dp.action ? ' (proposed by the AI)' : '';\n  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Decision*\\n${esc(WORDS[dp.decision] || dp.decision)}${act}${from}${why}${notes}`.slice(0, 2900) } });\n}\n// Approval: buttons while pending, then who decided (or that it expired). The message is rebuilt from the database every time,\n// so it always shows the current state, whoever clicked.\nlet ap = i.approval;\nif (typeof ap === 'string') { try { ap = JSON.parse(ap); } catch (e) { ap = null; } }\nconst when = (x) => (x ? new Date(x).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : 'unknown');\nconst user = (id) => (/^[UW][A-Z0-9]+$/.test(String(id)) ? `<@${id}>` : esc(id));\nlet approvalText = '';\nif (ap && ap.id) {\n  const what = `${esc(ap.action_type)} on ${esc(i.workload)}${dp && dp.dry_run ? ' (dry run: nothing will be changed)' : ''}`;\n  if (ap.status === 'pending' && i.status === 'awaiting_approval') {\n    approvalText = `approval needed for ${ap.action_type}`;\n    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Approval needed*\\n${what}\\nExpires ${when(ap.expires_at)}. Only people on the approver list can decide.` } });\n    const value = `${ap.id}:${i.id}`;\n    blocks.push({\n      type: 'actions',\n      block_id: `kr_approval_${ap.id}`,\n      elements: [\n        { type: 'button', style: 'primary', action_id: 'kr_approve', value, text: { type: 'plain_text', text: 'Approve' },\n          confirm: { title: { type: 'plain_text', text: 'Approve this action?' },\n            text: { type: 'mrkdwn', text: `${what} on incident #${i.id}` },\n            confirm: { type: 'plain_text', text: 'Approve' }, deny: { type: 'plain_text', text: 'Cancel' } } },\n        { type: 'button', style: 'danger', action_id: 'kr_reject', value, text: { type: 'plain_text', text: 'Reject' } },\n      ],\n    });\n  } else if (ap.status === 'approved') {\n    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Approval*\\nApproved by ${user(ap.decided_by)} at ${when(ap.decided_at)}: ${what}` } });\n  } else if (ap.status === 'rejected') {\n    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Approval*\\nRejected by ${user(ap.decided_by)} at ${when(ap.decided_at)}. Nothing was changed.` } });\n  } else if (ap.status === 'expired') {\n    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Approval*\\nExpired at ${when(ap.expires_at)} without a decision. A person has to look at this incident.` } });\n  }\n} else if (dp && dp.decision === 'needs_approval' && i.status !== 'awaiting_approval') {\n  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: '*Approval*\\nCould not be requested (see the incident timeline for the reason).' } });\n}\n// Action: what was actually done.\nlet la = i.last_action;\nif (typeof la === 'string') { try { la = JSON.parse(la); } catch (e) { la = null; } }\nif (la && la.action_type) {\n  const dry = la.dry_run ? ' (dry run, nothing was changed)' : '';\n  const skipped = la.skipped_reason ? `: ${esc(la.skipped_reason)}` : '';\n  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Action*\\n${esc(la.action_type)} ${esc(la.status)}${skipped}${dry}` } });\n}\n// without an analysis, the policy decision says why there is none (off in policy, or never run)\nif (!an && dp && dp.ai) aiContext = dp.ai.status === 'off' ? 'AI off' : dp.ai.status === 'not_run' ? 'AI did not run' : aiContext;\nblocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: `<${GRAFANA_URL}|Grafana> | cluster ${esc(i.cluster)} | ${aiContext}` }] });\n\nreturn {\n  json: {\n    incident_id: i.id,\n    channel: i.slack_channel || SLACK_CHANNEL_ID,\n    text: `${i.severity}: ${i.alert_type} on ${i.workload} (${i.namespace}), incident #${i.id}${approvalText ? ', ' + approvalText : ''}`,\n    blocks_json: JSON.stringify(blocks),\n    update: Boolean(i.slack_message_ts),\n    ts: i.slack_message_ts || null,\n  },\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "4dfd6f75-3608-4cc6-acfb-20170fb2427a",
+      "name": "Build Slack message"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "9d968fb1-997b-464e-b3f1-28c49ba0fdb5",
+              "leftValue": "={{ $json.update }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        896,
+        0
+      ],
+      "id": "8e58ebf7-911c-4967-a522-985d6b9e6952",
+      "name": "Update existing?"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $json.channel }}",
+          "mode": "id"
+        },
+        "messageType": "block",
+        "blocksUi": "={{ $json.blocks_json }}",
+        "text": "={{ $json.text }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        1120,
+        96
+      ],
+      "id": "3556e88d-d5c8-4819-af78-f76f24d7fff8",
+      "name": "Post message",
+      "webhookId": "6a11b8f6-f93e-4446-84e0-9bb480a15916",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "bP8KxZVnvvBLCZvd",
+          "name": "KubeResolve"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "update",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $json.channel }}",
+          "mode": "id"
+        },
+        "ts": "={{ $json.ts }}",
+        "messageType": "block",
+        "blocksUi": "={{ $json.blocks_json }}",
+        "text": "={{ $json.text }}",
+        "updateFields": {},
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        1120,
+        -96
+      ],
+      "id": "b0245491-3507-4c81-a69d-0a0060370e7b",
+      "name": "Update message",
+      "webhookId": "dffec4e2-c8a9-4b73-a33b-b039a828286d",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "bP8KxZVnvvBLCZvd",
+          "name": "KubeResolve"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH s AS (\n  UPDATE incidents SET slack_channel = $2::text, slack_message_ts = $3::text\n  WHERE id = $1::bigint\n  RETURNING id\n)\nINSERT INTO incident_events (incident_id, event_type, actor_type, actor, detail)\nSELECT id, 'notification', 'system', '06-notify',\n       jsonb_build_object('message_type', $4::text, 'channel', $2::text, 'ts', $3::text)\nFROM s\nRETURNING incident_id;\n",
+        "options": {
+          "queryReplacement": "={{ [$('Build Slack message').item.json.incident_id, $('Post message').item.json.channel, $('Post message').item.json.message.ts, 'alert'] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1344,
+        96
+      ],
+      "id": "4247cc1d-d87e-45a8-b9c3-6cfc9040a93b",
+      "name": "Store Slack ref",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { ok: true, data: { incident_id: $('Execute Workflow Trigger').first().json.incident_id }, error: null } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        96
+      ],
+      "id": "19d83321-c39c-4629-9892-0a60dcd34dbf",
+      "name": "Return"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "e1f37FcqpwtmT5rD",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/e1f37FcqpwtmT5rD",
+          "cachedResultName": "17-settings"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        0
+      ],
+      "id": "a6c97777-0a22-4bd1-8b18-b827cd6b132f",
+      "name": "Settings"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load incident": {
+      "main": [
+        [
+          {
+            "node": "Build Slack message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Slack message": {
+      "main": [
+        [
+          {
+            "node": "Update existing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update existing?": {
+      "main": [
+        [
+          {
+            "node": "Update message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post message": {
+      "main": [
+        [
+          {
+            "node": "Store Slack ref",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Slack ref": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Load incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "250c50be-a37f-4d0a-8c17-a3a1123f8540",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "fspf2KRwjScdW8k5",
+  "tags": []
+}

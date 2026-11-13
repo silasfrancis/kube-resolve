@@ -1,0 +1,893 @@
+{
+  "name": "07-approval-callback",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "slack-approval",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        64
+      ],
+      "id": "1bda34c7-baa7-48b0-aef9-19b9ec7752c4",
+      "name": "Webhook",
+      "webhookId": "213ca6a9-73cb-4b5a-99ac-234555d1e5e4"
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        64
+      ],
+      "id": "839c6aae-a0b7-45b3-96a5-2c234b81ec0e",
+      "name": "Raw body to text"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "sKAJq1NTU9aNTyTV",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/sKAJq1NTU9aNTyTV",
+          "cachedResultName": "14-slack-verify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "raw_body": "={{ $json.data }}",
+            "timestamp": "={{ $('Webhook').item.json.headers['x-slack-request-timestamp'] }}",
+            "signature": "={{ $('Webhook').item.json.headers['x-slack-signature'] }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "raw_body",
+              "displayName": "raw_body",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "signature",
+              "displayName": "signature",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        448,
+        64
+      ],
+      "id": "12763a28-5feb-4857-9c11-db33827e37d2",
+      "name": "Verify signature"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "96ce4949-6a39-48f9-96b7-38204562983b",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        64
+      ],
+      "id": "def4dc4e-a267-4ad3-912c-6d912a208b4c",
+      "name": "Signature ok?"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "bad signature",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        160
+      ],
+      "id": "ebdd04ea-174e-47bf-bc64-0e368104589b",
+      "name": "Respond 401"
+    },
+    {
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        -32
+      ],
+      "id": "b83b1ab0-6823-4649-b2cf-ac9a6437ca4f",
+      "name": "Respond 200"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Parse click\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 07 approval-callback, after the signature was verified. Slack sends an interactivity request as a form body\n// with ONE field, `payload`, holding JSON (a slash command is different: see 16-investigate-parse.js).\n// Input : node \"Raw body to text\" (property `data` = the raw request body).\n// Output: one item { ok, error, decision, approval_id, incident_id, user_id, user_name, channel_id, message_ts,\n//         response_url }. decision is 'approve' or 'reject'. A request that is signed but not a click on one of our\n//         two buttons gets ok false and an error code; 07 then ends quietly.\n// The button value is `<approval id>:<incident id>`, both numbers; anything else is refused. response_url is only kept\n// when it points at hooks.slack.com (07 posts a private reply there).\nconst raw = String($('Raw body to text').first().json.data ?? '');\nconst decode = (x) => { try { return decodeURIComponent(String(x).replace(/\\+/g, ' ')); } catch (e) { return ''; } };\nconst form = {};\nfor (const pair of raw.split('&')) {\n  if (!pair) continue;\n  const at = pair.indexOf('=');\n  form[decode(at < 0 ? pair : pair.slice(0, at))] = decode(at < 0 ? '' : pair.slice(at + 1));\n}\nconst fail = (error) => [{ json: { ok: false, error } }];\n\nif (!form.payload) return fail('no_payload');\nlet p;\ntry { p = JSON.parse(form.payload); } catch (e) { return fail('bad_json'); }\nif (!p || p.type !== 'block_actions') return fail('not_block_actions');\nconst a = Array.isArray(p.actions) && p.actions.length === 1 ? p.actions[0] : null;\nif (!a) return fail('no_action');\nconst decision = { kr_approve: 'approve', kr_reject: 'reject' }[a.action_id];\nif (!decision) return fail('unknown_action');\nconst m = /^(\\d{1,12}):(\\d{1,12})$/.exec(String(a.value ?? ''));\nif (!m) return fail('bad_value');\nconst user = p.user || {};\nif (!/^[UW][A-Z0-9]{2,}$/.test(String(user.id ?? ''))) return fail('bad_user');\nconst url = String(p.response_url ?? '');\n\nreturn [{\n  json: {\n    ok: true,\n    error: null,\n    decision,\n    approval_id: Number(m[1]),\n    incident_id: Number(m[2]),\n    user_id: user.id,\n    user_name: String(user.username || user.name || user.id).slice(0, 80),\n    channel_id: (p.channel && p.channel.id) || (p.container && p.container.channel_id) || null,\n    message_ts: (p.message && p.message.ts) || (p.container && p.container.message_ts) || null,\n    response_url: url.startsWith('https://hooks.slack.com/') ? url : null,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        -32
+      ],
+      "id": "52c4b50e-909c-4a05-bf5f-aa1fad68d732",
+      "name": "Parse click"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "5e86fbe8-05ff-43d0-8ed1-02a6c9af791c",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1344,
+        -32
+      ],
+      "id": "722ddae8-7e5c-4030-9b54-add779660a86",
+      "name": "Our button?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 07 approval-callback, node \"Decide\". Four parameters: approval id, incident id, Slack user id, decision ('approve' or 'reject').\n-- One statement, so two clicks cannot both win: the approval row is locked, a second caller waits and then sees it decided.\n-- Checks, in this order (the first that fails is the reason): unknown_approval (no such approval for that incident),\n-- bad_decision, not_authorized (the user is not in policy approvals.approvers), already_decided, expired, incident_not_waiting.\n--   approve : approval -> approved (who and when stored); the incident stays awaiting_approval until 08 remediate moves it.\n--   reject  : approval -> rejected; the incident goes back to 'analyzed' (a human declined the automatic fix).\n--   expired but still pending: approval -> expired and the incident -> 'escalated' (the same thing 11 escalation-timer does).\n-- Every attempt on a known approval is written to the timeline as a 'decision' event by the human, refused ones too.\n-- Policy is read for this application only (policy_config.app = 'kube-resolve').\n-- Returns one row: approval_id, outcome ('approved', 'rejected' or 'refused'), reason (NULL unless refused), incident_id,\n-- action_type, params, namespace, workload. NULL approval_id when the approval does not exist.\nWITH ap AS (\n  SELECT a.id, a.incident_id, a.proposed_action, a.params, a.status, a.expires_at\n  FROM approvals a\n  WHERE a.id = $1 AND a.incident_id = $2\n  FOR UPDATE\n),\npol AS (\n  SELECT value->'approvers' AS approvers FROM policy_config WHERE app = 'kube-resolve' AND key = 'approvals'\n),\nchk AS (\n  SELECT ap.id, ap.incident_id, ap.proposed_action, ap.params, ap.status, ap.expires_at, i.status AS inc_status,\n         i.namespace, i.workload,\n         CASE\n           WHEN ap.id IS NULL THEN 'unknown_approval'\n           WHEN $4::text NOT IN ('approve', 'reject') THEN 'bad_decision'\n           WHEN NOT coalesce((SELECT approvers FROM pol) @> to_jsonb($3::text), false) THEN 'not_authorized'\n           WHEN ap.status <> 'pending' THEN 'already_decided'\n           WHEN ap.expires_at <= now() THEN 'expired'\n           WHEN i.status <> 'awaiting_approval' THEN 'incident_not_waiting'\n         END AS reason\n  FROM (SELECT 1) one\n  LEFT JOIN ap ON true\n  LEFT JOIN incidents i ON i.id = ap.incident_id\n),\nupd AS (\n  UPDATE approvals a\n  SET status = CASE WHEN chk.reason IS NULL AND $4::text = 'approve' THEN 'approved'\n                    WHEN chk.reason IS NULL THEN 'rejected'\n                    ELSE 'expired' END,\n      decided_at = now(),\n      decided_by = CASE WHEN chk.reason IS NULL THEN $3::text END,\n      decision_note = CASE WHEN chk.reason IS NULL THEN NULL ELSE 'expired before a decision' END\n  FROM chk\n  WHERE a.id = chk.id AND (chk.reason IS NULL OR chk.reason = 'expired')\n  RETURNING a.id, a.status\n),\ninc AS (\n  UPDATE incidents i\n  SET status = CASE WHEN upd.status = 'rejected' THEN 'analyzed' ELSE 'escalated' END\n  FROM upd\n  WHERE i.id = (SELECT incident_id FROM chk) AND upd.status IN ('rejected', 'expired') AND i.status = 'awaiting_approval'\n  RETURNING i.id, i.status\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT chk.incident_id, 'decision',\n         CASE WHEN chk.reason = 'expired' THEN 'system' ELSE 'human' END,\n         CASE WHEN chk.reason = 'expired' THEN '07-approval-callback' ELSE $3::text END,\n         chk.inc_status,\n         coalesce((SELECT status FROM inc), chk.inc_status),\n         jsonb_build_object('approval_id', chk.id, 'action_type', chk.proposed_action, 'attempted', $4::text,\n                            'user', $3::text, 'result', coalesce((SELECT status FROM upd), 'refused'),\n                            'refused_reason', chk.reason)\n  FROM chk\n  WHERE chk.id IS NOT NULL\n  RETURNING incident_id\n)\nSELECT chk.id AS approval_id,\n       CASE WHEN chk.reason IS NULL AND $4::text = 'approve' THEN 'approved'\n            WHEN chk.reason IS NULL THEN 'rejected'\n            ELSE 'refused' END AS outcome,\n       chk.reason,\n       chk.incident_id, chk.proposed_action AS action_type, chk.params, chk.namespace, chk.workload\nFROM chk;",
+        "options": {
+          "queryReplacement": "={{ [$json.approval_id, $json.incident_id, $json.user_id, $json.decision] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1568,
+        -32
+      ],
+      "id": "db88f9b2-2ea8-446b-9e58-34c2ffc1cdf5",
+      "name": "Decide",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "approved",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "70236619-29ee-48ad-86d6-b6993d8533e5"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "approved"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "dd7e67cc-86ae-4113-aa0f-c07f221ab048",
+                    "leftValue": "",
+                    "rightValue": "rejected",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "rejected"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1792,
+        -48
+      ],
+      "id": "7a326aba-0d3c-4334-ac9b-ba4a17e934c7",
+      "name": "Outcome?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "fspf2KRwjScdW8k5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/fspf2KRwjScdW8k5",
+          "cachedResultName": "06-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($json.incident_id) }}",
+            "message_type": "update"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "message_type",
+              "displayName": "message_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2016,
+        -224
+      ],
+      "id": "30603872-eaa4-4289-bead-5b9322e3aa7a",
+      "name": "Notify approved"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "fspf2KRwjScdW8k5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/fspf2KRwjScdW8k5",
+          "cachedResultName": "06-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($('Decide').item.json.incident_id) }}",
+            "message_type": "update"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "message_type",
+              "displayName": "message_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2464,
+        -224
+      ],
+      "id": "66b394f3-6cb5-4ee1-a4d8-2edd064f7b8d",
+      "name": "Notify result"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "fspf2KRwjScdW8k5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/fspf2KRwjScdW8k5",
+          "cachedResultName": "06-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($json.incident_id) }}",
+            "message_type": "update"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "message_type",
+              "displayName": "message_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2016,
+        -32
+      ],
+      "id": "19f48a19-b855-4ca5-a3a7-bdf78eacfc34",
+      "name": "Notify rejected"
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Decide').first().json;\nconst p = $('Parse click').first().json;\nconst TEXT = {\n  not_authorized: 'You are not on the approver list, so this click did nothing.',\n  already_decided: 'Someone already decided this approval.',\n  expired: 'This approval expired before the click. The incident was escalated to a human.',\n  incident_not_waiting: 'The incident is no longer waiting for approval (it may have resolved).',\n  unknown_approval: 'That approval does not exist.',\n  bad_decision: 'Unknown button.',\n};\nreturn [{ json: { url: p.response_url, reason: d.reason, incident_id: d.incident_id, text: TEXT[d.reason] || 'This click did nothing.' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        160
+      ],
+      "id": "1db41b0b-d67b-45a2-a1f4-ce5357173970",
+      "name": "Refusal text"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "b6008de3-ef2c-476f-b0ed-9e5cb66b4a91",
+              "leftValue": "={{ $json.url }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2240,
+        160
+      ],
+      "id": "f8efe2f1-e9ae-42a4-a9b6-5de886830344",
+      "name": "Has reply URL?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ response_type: 'ephemeral', replace_original: false, text: $json.text }) }}",
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2464,
+        160
+      ],
+      "id": "13d7b18b-ec65-4fca-94d8-e7ab986fdc2f",
+      "name": "Tell the person",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "a52b0f47-4a04-4181-92d5-26b0591b79d9",
+              "leftValue": "={{ $json.reason }}",
+              "rightValue": "expired",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2688,
+        160
+      ],
+      "id": "c44bb46f-d284-4feb-820e-4d62d601385f",
+      "name": "Expired?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "fspf2KRwjScdW8k5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/fspf2KRwjScdW8k5",
+          "cachedResultName": "06-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($json.incident_id) }}",
+            "message_type": "update"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "message_type",
+              "displayName": "message_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2912,
+        160
+      ],
+      "id": "79ba1277-93ca-4aa0-9343-bbb95831ff4d",
+      "name": "Notify expired click"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "QCt9UXWMN8Lp7qiz",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/QCt9UXWMN8Lp7qiz",
+          "cachedResultName": "16-remediate"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($('Decide').item.json.incident_id) }}",
+            "requested_by": "={{ $('Parse click').item.json.user_id }}",
+            "approval_id": "={{ String($('Decide').item.json.approval_id) }}",
+            "action": "={{ $('Decide').item.json.action_type }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "requested_by",
+              "displayName": "requested_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "approval_id",
+              "displayName": "approval_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2240,
+        -224
+      ],
+      "id": "adcf6996-e36c-41a2-b9f5-57ddec3853b0",
+      "name": "Remediate",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Raw body to text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Raw body to text": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature ok?": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 200": {
+      "main": [
+        [
+          {
+            "node": "Parse click",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse click": {
+      "main": [
+        [
+          {
+            "node": "Our button?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Our button?": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Outcome?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome?": {
+      "main": [
+        [
+          {
+            "node": "Notify approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Refusal text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify approved": {
+      "main": [
+        [
+          {
+            "node": "Remediate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Refusal text": {
+      "main": [
+        [
+          {
+            "node": "Has reply URL?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has reply URL?": {
+      "main": [
+        [
+          {
+            "node": "Tell the person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tell the person": {
+      "main": [
+        [
+          {
+            "node": "Expired?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expired?": {
+      "main": [
+        [
+          {
+            "node": "Notify expired click",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remediate": {
+      "main": [
+        [
+          {
+            "node": "Notify result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "795dc57d-6caf-41a0-9da3-69f2c0c14cf2",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "UseSCePLXUOv3SmM",
+  "tags": []
+}

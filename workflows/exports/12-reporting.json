@@ -1,0 +1,283 @@
+{
+  "name": "12-reporting",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "bb49b86b-7123-4e9e-9948-055645a41c09",
+      "name": "Daily 09:00"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4997fb83-bee4-49b6-9d8c-2f3664109370",
+              "name": "days",
+              "value": "1",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "77d0fe4e-7195-42fa-b057-ff713d36bd8f",
+      "name": "Daily window"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 5
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        224
+      ],
+      "id": "8b543cf3-e7c6-4860-8546-996b85516187",
+      "name": "Weekly Monday 09:05"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4997fb83-bee4-49b6-9d8c-2f3664109370",
+              "name": "days",
+              "value": 7,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        224
+      ],
+      "id": "82f31ae1-bbb0-4ff6-a80e-a474ee9300ce",
+      "name": "Weekly window"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with p as (select now() - make_interval(days => $1::int) as since),\nt as (select m.* from metrics_incident_times m, p where m.started_at > p.since)\nselect\n  $1::int                                                                                      as days,\n  (select count(*) from t)                                                                     as incidents,\n  (select count(*) from t where status = 'resolved')                                           as resolved,\n  (select count(*) from t where status = 'escalated')                                          as escalated,\n  (select count(*) from incidents where status not in ('resolved', 'escalated'))               as open_now,\n  (select count(*) from incidents where status = 'awaiting_approval')                          as awaiting_approval_now,\n  (select round(avg(seconds_to_notify)) from t)                                                as mtta_seconds,\n  (select round(avg(seconds_to_resolve)) from t)                                               as mttr_seconds,\n  (select count(*) from actions a, p where a.requested_at > p.since and not a.dry_run and a.status = 'succeeded') as actions_succeeded,\n  (select count(*) from actions a, p where a.requested_at > p.since and not a.dry_run and a.status = 'failed')    as actions_failed,\n  (select count(*) from actions a, p where a.requested_at > p.since and a.dry_run)             as actions_dry_run,\n  (select count(*) from actions a, p where a.requested_at > p.since and a.status = 'skipped')  as actions_skipped,\n  (select count(*) from ai_analyses x, p where x.created_at > p.since)                          as ai_attempts,\n  (select count(*) from ai_analyses x, p where x.created_at > p.since and x.validation_status in ('invalid', 'unavailable')) as ai_failures,\n  (select count(*) from system_errors e, p where e.occurred_at > p.since)                       as workflow_errors,\n  (select coalesce(jsonb_agg(top), '[]'::jsonb)\n     from (select alert_type, count(*) as n from t group by alert_type order by n desc, alert_type limit 3) top) as top_alerts;",
+        "options": {
+          "queryReplacement": "={{ [$json.days] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        496,
+        112
+      ],
+      "id": "9e348a03-c03f-41e6-b585-0e3a21b379f3",
+      "name": "Load summary",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "e1f37FcqpwtmT5rD",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/e1f37FcqpwtmT5rD",
+          "cachedResultName": "17-settings"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        720,
+        112
+      ],
+      "id": "19c737b6-eeaf-47e6-bb1a-ef0038563b64",
+      "name": "Settings"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Build report\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 12 reporting. Input: the one row from `Load summary` (workflows/sql/report-summary.sql), read by node name\n// because the node `Settings` (workflow 17) sits in between. Output: one item { text } for the Slack node.\n// Plain Slack mrkdwn, no Gemini: the report spends no AI quota.\nconst r = $('Load summary').first().json;\nconst S = $('Settings').first().json.data;\n\nconst n = (v) => Number(v || 0);\nconst dur = (v) => {\n  if (v === null || v === undefined || v === '') return 'n/a';\n  const s = Math.round(Number(v));\n  if (s < 60) return `${s}s`;\n  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;\n  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;\n};\nconst days = n(r.days);\nconst title = days === 1 ? 'daily summary (last 24 hours)' : days === 7 ? 'weekly summary (last 7 days)' : `summary (last ${days} days)`;\n\nlet top = r.top_alerts;\nif (typeof top === 'string') { try { top = JSON.parse(top); } catch (e) { top = []; } }\ntop = Array.isArray(top) ? top : [];\n\nconst lines = [\n  `*KubeResolve ${title}*`,\n  `Incidents: ${n(r.incidents)} (${n(r.resolved)} resolved, ${n(r.escalated)} escalated). Open now: ${n(r.open_now)}, waiting for approval now: ${n(r.awaiting_approval_now)}`,\n  `Average time to notify: ${dur(r.mtta_seconds)}. Average time to resolve: ${dur(r.mttr_seconds)}`,\n  `Actions (real): ${n(r.actions_succeeded)} succeeded, ${n(r.actions_failed)} failed. Dry runs: ${n(r.actions_dry_run)}. Stopped by a guard: ${n(r.actions_skipped)}`,\n  `AI: ${n(r.ai_attempts)} attempts, ${n(r.ai_failures)} failed`,\n  `Workflow errors: ${n(r.workflow_errors)}`,\n];\nif (top.length) lines.push(`Most frequent alerts: ${top.map((t) => `${t.alert_type} ${n(t.n)}`).join(', ')}`);\nlines.push(`<${S.urls.grafana_public}|Grafana>`);\n\nreturn [{ json: { text: lines.join('\\n') } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        944,
+        112
+      ],
+      "id": "884222ef-5e3d-4f5a-8ece-f1e20d13961a",
+      "name": "Build report"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('Settings').first().json.data.slack.alerts_channel_id }}",
+          "mode": "id"
+        },
+        "text": "={{ $('Build report').first().json.text }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        1168,
+        112
+      ],
+      "id": "65caa130-e2bb-4b1e-9353-84eefcb1f5ae",
+      "name": "Post to Slack",
+      "webhookId": "a9af98db-b0fe-4e2a-8a83-182b3343fe08",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "bP8KxZVnvvBLCZvd",
+          "name": "KubeResolve"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily 09:00": {
+      "main": [
+        [
+          {
+            "node": "Daily window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Monday 09:05": {
+      "main": [
+        [
+          {
+            "node": "Weekly window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily window": {
+      "main": [
+        [
+          {
+            "node": "Load summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly window": {
+      "main": [
+        [
+          {
+            "node": "Load summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load summary": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Build report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build report": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "270d6618-0cfb-439b-adea-c5b28efed3f5",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "HOhgmPe7Wzh06ycY",
+  "tags": []
+}

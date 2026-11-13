@@ -1,0 +1,890 @@
+{
+  "name": "02-orchestrator",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "incident_id",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        144
+      ],
+      "id": "32d1e036-7985-40b4-8d7d-7898ebc407e9",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { ok: true, data: { incident_id: $('Execute Workflow Trigger').first().json.incident_id }, error: null } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        -48
+      ],
+      "id": "b15b971c-65f1-429c-96c3-6f88f69ed511",
+      "name": "Return"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 02 orchestrator, node \"Start investigation\". One parameter: the incident id (see workflows/specs/02-orchestrator-phase3.md).\n-- Moves new -> investigating once. Returns one row: incident_id, previous_status, started.\n-- started = false means somebody else already moved it, or it was resolved meanwhile: the orchestrator stops.\nWITH cur AS (\n  SELECT id, status FROM incidents WHERE id = $1 FOR UPDATE\n),\nupd AS (\n  UPDATE incidents i SET status = 'investigating'\n  FROM cur WHERE i.id = cur.id AND cur.status = 'new'\n  RETURNING i.id\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT id, 'state_change', 'system', '02-orchestrator', 'new', 'investigating',\n         jsonb_build_object('reason', 'investigation started')\n  FROM upd\n  RETURNING incident_id\n)\nSELECT $1::bigint AS incident_id,\n       (SELECT status FROM cur) AS previous_status,\n       EXISTS (SELECT 1 FROM upd) AS started;\n",
+        "options": {
+          "queryReplacement": "={{ [$json.incident_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        144
+      ],
+      "id": "68011be8-ce33-47b5-a3f4-a4ed30378037",
+      "name": "Start investigation",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "d3b6a80c-bfb9-447c-8c88-1bd4ba894edb",
+              "leftValue": "={{ $json.started }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        144
+      ],
+      "id": "0b128076-bd86-4929-979f-171e32253de5",
+      "name": "Started?",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "fspf2KRwjScdW8k5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/fspf2KRwjScdW8k5",
+          "cachedResultName": "06-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($('Execute Workflow Trigger').item.json.incident_id) }}",
+            "message_type": "alert"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "message_type",
+              "displayName": "message_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        672,
+        48
+      ],
+      "id": "41b1d7ec-2f7e-447f-9ef3-4e1490479ee1",
+      "name": "Notify alert"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "KfGwfK5FsLFR5kuJ",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/KfGwfK5FsLFR5kuJ",
+          "cachedResultName": "03-diagnose"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($('Execute Workflow Trigger').item.json.incident_id) }}"
+          },
+          "matchingColumns": [
+            "incident_id"
+          ],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        896,
+        48
+      ],
+      "id": "3df44a41-a2bc-4172-b621-56081d7ec602",
+      "name": "Diagnose",
+      "executeOnce": false,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "fspf2KRwjScdW8k5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/fspf2KRwjScdW8k5",
+          "cachedResultName": "06-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($('Execute Workflow Trigger').item.json.incident_id) }}",
+            "message_type": "update"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "message_type",
+              "displayName": "message_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1792,
+        48
+      ],
+      "id": "5d9e229d-1afc-401f-8a5b-c74c4f076c9d",
+      "name": "Notify update"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { ok: true, data: { incident_id: $('Execute Workflow Trigger').first().json.incident_id, skipped: true }, error: null } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        240
+      ],
+      "id": "e541acd4-dfd3-44fb-89af-3c63f5c634ca",
+      "name": "Skipped"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "HZo966IaXvmZsyEp",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/HZo966IaXvmZsyEp",
+          "cachedResultName": "05-policy"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($('Execute Workflow Trigger').item.json.incident_id) }}"
+          },
+          "matchingColumns": [
+            "incident_id"
+          ],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2016,
+        48
+      ],
+      "id": "cbd27fed-f61e-41a2-9ba7-f714ca0ab0d8",
+      "name": "Decide"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.data.decision }}",
+                    "rightValue": "auto_remediate",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "1e072e1e-7270-4c38-becd-ffd1a0f095b8"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "auto_remediate"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "de11f2ea-b1fc-4d90-8ec0-64dabf0838a3",
+                    "leftValue": "={{ $json.data.decision }}",
+                    "rightValue": "escalate",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "escalate"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "4713d667-760a-4083-b4b6-3475aac9185f",
+                    "leftValue": "={{ $json.data.decision }}",
+                    "rightValue": "needs_approval",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "needs_approval"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        2240,
+        16
+      ],
+      "id": "e2b1776b-dc43-4161-9c33-16625369dbc2",
+      "name": "Which decision?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 02 orchestrator, node \"Escalate\". Two parameters: incident id, reason text.\n-- Moves an incident that is investigating or analyzed to 'escalated' (a human has to look at it).\n-- Returns one row: incident_id, status. No row when the incident was in another state.\nWITH cur AS (\n  SELECT id, status FROM incidents WHERE id = $1 AND status IN ('investigating', 'analyzed') FOR UPDATE\n),\nupd AS (\n  UPDATE incidents i SET status = 'escalated' FROM cur WHERE i.id = cur.id RETURNING i.id, i.status\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT cur.id, 'state_change', 'system', '02-orchestrator', cur.status, 'escalated', jsonb_build_object('reason', $2::text)\n  FROM cur JOIN upd ON upd.id = cur.id\n  RETURNING incident_id\n)\nSELECT id AS incident_id, status FROM upd;\n",
+        "options": {
+          "queryReplacement": "={{ [$('Execute Workflow Trigger').item.json.incident_id, $('Decide').item.json.data.reasons.map((r) => r.code).join(',')] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2464,
+        112
+      ],
+      "id": "40b3f22a-b532-41d3-b954-fa81b4bfd192",
+      "name": "Escalate",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "fspf2KRwjScdW8k5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/fspf2KRwjScdW8k5",
+          "cachedResultName": "06-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "message_type": "update",
+            "incident_id": "={{ Number($('Execute Workflow Trigger').item.json.incident_id) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "message_type",
+              "displayName": "message_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2688,
+        -48
+      ],
+      "id": "f443cc90-a1f5-412d-9c1c-198245a673e8",
+      "name": "Notify result"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 02 orchestrator, node \"Request approval\". Three parameters: incident id, action type, params (JSON string).\n-- Runs after 05 policy answered needs_approval. Opens ONE approval and moves the incident analyzed -> awaiting_approval.\n-- Guards (in the database, so a workflow bug cannot skip them): kill switch, incident is analyzed, the action is enabled\n-- and set to mode 'approval', and at least one approver is configured (an approval nobody may decide would only expire).\n-- The incident row is the gate and the unique index approvals_one_pending_uq allows one pending approval per incident,\n-- so two callers cannot both open one. The expiry comes from policy approvals.expiry_minutes (default 30).\n-- Policy is read for this application only (policy_config.app = 'kube-resolve').\n-- Returns one row: approval_id (NULL when skipped), status ('requested' or 'skipped'), skipped_reason, expires_at.\nWITH c AS (\n  SELECT i.id, i.status,\n         coalesce((SELECT (value->>'enabled')::boolean FROM policy_config WHERE app = 'kube-resolve' AND key = 'kill_switch'), false) AS killed,\n         (SELECT value->($2::text) FROM policy_config WHERE app = 'kube-resolve' AND key = 'actions') AS act,\n         (SELECT CASE WHEN jsonb_typeof(value->'approvers') = 'array' THEN jsonb_array_length(value->'approvers') ELSE 0 END\n          FROM policy_config WHERE app = 'kube-resolve' AND key = 'approvals') AS approver_count,\n         coalesce((SELECT (value->>'expiry_minutes')::int FROM policy_config WHERE app = 'kube-resolve' AND key = 'approvals'), 30) AS expiry_minutes\n  FROM incidents i\n  WHERE i.id = $1\n),\npre AS (\n  SELECT c.*,\n    CASE\n      WHEN c.killed THEN 'kill_switch'\n      WHEN c.status <> 'analyzed' THEN 'incident_not_open'\n      WHEN c.act IS NULL OR coalesce((c.act->>'enabled')::boolean, false) IS NOT TRUE THEN 'action_disabled'\n      WHEN c.act->>'mode' IS DISTINCT FROM 'approval' THEN 'mode_not_approval'\n      WHEN coalesce(c.approver_count, 0) = 0 THEN 'no_approvers'\n    END AS reason\n  FROM c\n),\ngate AS (\n  UPDATE incidents i SET status = 'awaiting_approval'\n  FROM pre\n  WHERE i.id = pre.id AND pre.reason IS NULL AND i.status = 'analyzed'\n  RETURNING i.id\n),\nins AS (\n  INSERT INTO approvals (incident_id, proposed_action, params, expires_at)\n  SELECT pre.id, $2, $3::jsonb, now() + make_interval(mins => pre.expiry_minutes)\n  FROM pre WHERE EXISTS (SELECT 1 FROM gate)\n  RETURNING id, expires_at\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT pre.id, 'state_change', 'system', '02-orchestrator', 'analyzed', 'awaiting_approval',\n         jsonb_build_object('approval_id', ins.id, 'action_type', $2::text, 'expires_at', ins.expires_at)\n  FROM pre, ins\n  UNION ALL\n  SELECT pre.id, 'outcome', 'system', '02-orchestrator', pre.status, pre.status,\n         jsonb_build_object('approval', 'not_requested', 'reason', coalesce(pre.reason, 'incident_not_open'))\n  FROM pre WHERE NOT EXISTS (SELECT 1 FROM ins)\n  RETURNING incident_id\n)\nSELECT (SELECT id FROM ins) AS approval_id,\n       CASE WHEN EXISTS (SELECT 1 FROM ins) THEN 'requested' ELSE 'skipped' END AS status,\n       CASE WHEN EXISTS (SELECT 1 FROM ins) THEN NULL ELSE coalesce((SELECT reason FROM pre), 'incident_not_open') END AS skipped_reason,\n       (SELECT expires_at FROM ins) AS expires_at\nFROM pre;",
+        "options": {
+          "queryReplacement": "={{ [$('Execute Workflow Trigger').item.json.incident_id, $('Decide').item.json.data.action, JSON.stringify($('Decide').item.json.data.params ?? {})] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2464,
+        304
+      ],
+      "id": "6e82ea44-b8d7-4cd2-b34f-a32f9cdd4e8e",
+      "name": "Request approval",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "ZLocnBd4G79zRqON",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/ZLocnBd4G79zRqON",
+          "cachedResultName": "04-ai-analyze"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($('Execute Workflow Trigger').first().json.incident_id) }}"
+          },
+          "matchingColumns": [
+            "incident_id"
+          ],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1344,
+        48
+      ],
+      "id": "a656ca2a-511f-4093-9512-2046268d4377",
+      "name": "AI analyze",
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 02 orchestrator, node \"Record error\" (the error output of Diagnose and of AI analyze). Three parameters: incident id,\n-- the step that failed (for example 'diagnose' or 'ai-analyze'), the error message.\n-- Writes an 'error' event on the incident timeline, where the incident id is known. Returns one row, or none for an unknown incident.\nINSERT INTO incident_events (incident_id, event_type, actor_type, actor, detail)\nSELECT i.id, 'error', 'system', '02-orchestrator',\n       jsonb_build_object('step', left($2::text, 60), 'message', left($3::text, 1000))\nFROM incidents i\nWHERE i.id = $1::bigint\nRETURNING incident_id;",
+        "options": {
+          "queryReplacement": "={{ [Number($('Execute Workflow Trigger').first().json.incident_id), 'diagnose', String($json.error?.message ?? $json.error ?? 'failed')] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1120,
+        112
+      ],
+      "id": "b99c8720-215b-4729-a9a8-90cc57a2057c",
+      "name": "Record diagnose error",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 02 orchestrator, node \"Record error\" (the error output of Diagnose and of AI analyze). Three parameters: incident id,\n-- the step that failed (for example 'diagnose' or 'ai-analyze'), the error message.\n-- Writes an 'error' event on the incident timeline, where the incident id is known. Returns one row, or none for an unknown incident.\nINSERT INTO incident_events (incident_id, event_type, actor_type, actor, detail)\nSELECT i.id, 'error', 'system', '02-orchestrator',\n       jsonb_build_object('step', left($2::text, 60), 'message', left($3::text, 1000))\nFROM incidents i\nWHERE i.id = $1::bigint\nRETURNING incident_id;",
+        "options": {
+          "queryReplacement": "={{ [Number($('Execute Workflow Trigger').first().json.incident_id), 'ai-analyze', String($json.error?.message ?? $json.error ?? 'failed')] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1568,
+        112
+      ],
+      "id": "6d937fb0-8d45-49d5-8f1e-4a1479407306",
+      "name": "Record AI error",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "QCt9UXWMN8Lp7qiz",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/QCt9UXWMN8Lp7qiz",
+          "cachedResultName": "16-remediate"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($('Execute Workflow Trigger').item.json.incident_id) }}",
+            "requested_by": "policy",
+            "approval_id": "=",
+            "action": "={{ $('Decide').item.json.data.action }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "requested_by",
+              "displayName": "requested_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "approval_id",
+              "displayName": "approval_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2464,
+        -176
+      ],
+      "id": "0e58d5b3-3177-4edd-9fa2-364b13cce0bf",
+      "name": "Remediate",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Start investigation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start investigation": {
+      "main": [
+        [
+          {
+            "node": "Started?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Started?": {
+      "main": [
+        [
+          {
+            "node": "Notify alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify alert": {
+      "main": [
+        [
+          {
+            "node": "Diagnose",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Diagnose": {
+      "main": [
+        [
+          {
+            "node": "AI analyze",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record diagnose error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify update": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return": {
+      "main": [
+        []
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Which decision?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which decision?": {
+      "main": [
+        [
+          {
+            "node": "Remediate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Escalate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Request approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate": {
+      "main": [
+        [
+          {
+            "node": "Notify result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify result": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request approval": {
+      "main": [
+        [
+          {
+            "node": "Notify result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI analyze": {
+      "main": [
+        [
+          {
+            "node": "Notify update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record AI error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record diagnose error": {
+      "main": [
+        [
+          {
+            "node": "AI analyze",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record AI error": {
+      "main": [
+        [
+          {
+            "node": "Notify update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remediate": {
+      "main": [
+        [
+          {
+            "node": "Notify result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "be5ccab3-300b-474e-b0cf-e7d2b025db58",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "rElw0kvPloR42nPr",
+  "tags": []
+}

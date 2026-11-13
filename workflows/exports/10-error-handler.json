@@ -1,0 +1,169 @@
+{
+  "name": "10-error-handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "ced72cde-464b-4105-a348-6f489429675f",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Format error\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 10 error-handler, right after the Error Trigger.\n// Input : the Error Trigger item. Normal shape { execution: { id, url, error: { message, stack }, lastNodeExecuted, mode }, workflow: { id, name } };\n//         when a trigger fails before any execution exists the shape is { trigger: { error: { message, node }, mode }, workflow }.\n// Output: ONE item with the eight values the Postgres node \"Record error\" needs (error-record.sql) and `text` for Slack.\n//         The message is redacted and cut, and the Slack text is escaped, so an error message cannot ping anyone or add a link.\nconst RULES = [\n  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[REDACTED:private-key]'],\n  [/\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}/g, '[REDACTED:jwt]'],\n  [/\\bBearer\\s+[A-Za-z0-9._~+\\/=-]{8,}/gi, 'Bearer [REDACTED]'],\n  [/\\bxox[abposr]-[A-Za-z0-9-]{8,}/g, '[REDACTED:slack-token]'],\n  [/\\bAIza[0-9A-Za-z_-]{30,}/g, '[REDACTED:google-key]'],\n  [/(:\\/\\/[^\\s:@\\/]+:)[^\\s@\\/]+@/g, '$1[REDACTED]@'],\n  [/(\\b[\\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\\w.-]*[\"']?\\s*[=:]\\s*)(\"[^\"]*\"|'[^']*'|[^\\s,;&\"']+)/gi, '$1[REDACTED]'],\n];\nconst redact = (s) => { let out = String(s ?? ''); for (const [re, rep] of RULES) out = out.replace(re, rep); return out; };\nconst clean = (s, n) => redact(s).replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]/g, '').slice(0, n);\nconst slackText = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\nconst d = $input.first().json || {};\nconst wf = d.workflow || {};\nconst ex = d.execution || {};\nconst tr = d.trigger || {};\nconst err = ex.error || tr.error || {};\n\nconst workflowName = clean(wf.name || 'unknown workflow', 200);\nconst message = clean(err.message || err.description || 'no error message', 1000) || 'no error message';\nconst lastNode = clean(ex.lastNodeExecuted || (tr.error && tr.error.node && tr.error.node.name) || '', 200);\nconst mode = clean(ex.mode || tr.mode || '', 40);\nconst url = /^https?:\\/\\/[^\\s]+$/.test(String(ex.url || '')) ? String(ex.url) : '';\n\nconst lines = [\n  `:rotating_light: *n8n workflow failed:* ${slackText(workflowName)}`,\n  lastNode ? `Last node: ${slackText(lastNode)}` : null,\n  `Error: ${slackText(message)}`,\n  url ? `Execution: ${url}` : (ex.id ? `Execution id: ${slackText(String(ex.id))}` : 'No execution was created (a trigger failed).'),\n  'The incident state lives in Postgres; the escalation timer (11) still covers stuck incidents.',\n].filter(Boolean);\n\nreturn [{ json: {\n  workflow_id: clean(wf.id || '', 80),\n  workflow_name: workflowName,\n  execution_id: clean(ex.id || '', 80),\n  execution_url: url,\n  last_node: lastNode,\n  message,\n  mode,\n  incident_id: '',\n  text: lines.join('\\n'),\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "df2ffc40-f1c0-4269-b1df-7277a064f715",
+      "name": "Format error"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 10 error-handler, node \"Record error\". Eight parameters, in this order: workflow id, workflow name, execution id,\n-- execution url, last node, message, mode, incident id ('' = unknown).\n-- Writes one row to system_errors (once per execution) and, when the incident is known and exists, an 'error' event on its timeline.\n-- Returns one row { error_id, incident_id } when it was recorded, and NO row when this execution was already recorded\n-- (so the Slack message is posted once).\nWITH ins AS (\n  INSERT INTO system_errors (workflow_id, workflow_name, execution_id, execution_url, last_node, error_message, mode, incident_id)\n  VALUES (nullif($1::text, ''), $2::text, nullif($3::text, ''), nullif($4::text, ''), nullif($5::text, ''), $6::text, nullif($7::text, ''),\n          (SELECT i.id FROM incidents i WHERE i.id = nullif($8::text, '')::bigint))\n  ON CONFLICT (execution_id) WHERE execution_id IS NOT NULL DO NOTHING\n  RETURNING id, incident_id\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, detail)\n  SELECT ins.incident_id, 'error', 'system', $2::text,\n         jsonb_build_object('workflow', $2::text, 'execution_id', nullif($3::text, ''), 'last_node', nullif($5::text, ''), 'message', $6::text)\n  FROM ins WHERE ins.incident_id IS NOT NULL\n  RETURNING incident_id\n)\nSELECT id AS error_id, incident_id FROM ins;",
+        "options": {
+          "queryReplacement": "={{ [$json.workflow_id, $json.workflow_name, $json.execution_id, $json.execution_url, $json.last_node, $json.message, $json.mode, $json.incident_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        0
+      ],
+      "id": "79cab503-277c-4c6e-9c5d-c7f7faf6b883",
+      "name": "Record error",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('Settings').first().json.data.slack.alerts_channel_id }}",
+          "mode": "id"
+        },
+        "text": "={{ $('Format error').first().json.text }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        896,
+        0
+      ],
+      "id": "1cb67199-2b0c-4917-bee0-a6f4bf06ca99",
+      "name": "Post to Slack",
+      "webhookId": "10cf5d0e-7e27-4859-9880-9cff131727ac",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "bP8KxZVnvvBLCZvd",
+          "name": "KubeResolve"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "e1f37FcqpwtmT5rD",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/e1f37FcqpwtmT5rD",
+          "cachedResultName": "17-settings"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        672,
+        0
+      ],
+      "id": "e3deea10-68f4-4974-90c4-e5fb91573e91",
+      "name": "Settings"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format error": {
+      "main": [
+        [
+          {
+            "node": "Record error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record error": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "dfd6f6c1-1462-4454-9d1c-ef7810ae3eca",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "guiWygf0uhqgeoEL",
+  "tags": []
+}

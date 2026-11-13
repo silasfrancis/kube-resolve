@@ -1,0 +1,719 @@
+{
+  "name": "08-remediate-rollback",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "incident_id",
+              "type": "number"
+            },
+            {
+              "name": "requested_by"
+            },
+            {
+              "name": "approval_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        -176
+      ],
+      "id": "1e79bf5b-2727-4424-bb4c-470f5d9b2c2b",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 08 remediate-scale, node \"Load target\". One parameter: the incident id.\n-- One row: where the incident lives, so the workflow can read the live Deployment BEFORE it asks for permission to scale.\n-- Nothing is decided here; the guards are in action-request.sql.\nSELECT i.id AS incident_id, i.cluster, i.namespace, i.workload, i.status\nFROM incidents i\nWHERE i.id = $1;",
+        "options": {
+          "queryReplacement": "={{ [$('Execute Workflow Trigger').item.json.incident_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        -176
+      ],
+      "id": "82949df4-ff2d-41ee-a81c-11cb21f72478",
+      "name": "Load target",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Settings').first().json.data.cluster.api_url + '/apis/apps/v1/namespaces/' + encodeURIComponent($json.namespace) + '/deployments/' + encodeURIComponent(String($json.workload).split('/')[1]) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 8000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        -176
+      ],
+      "id": "0c61603d-09d6-4245-97dd-29494ccab39d",
+      "name": "Read deployment",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "kB7GQ6890bcdb0nu",
+          "name": "k8s-diagnose"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Settings').first().json.data.cluster.api_url + '/apis/apps/v1/namespaces/' + encodeURIComponent($('Load target').item.json.namespace) + '/replicasets' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 8000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        -176
+      ],
+      "id": "87b0ad4b-b763-46fc-992d-ef8b5f2a2399",
+      "name": "Read replicasets",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "kB7GQ6890bcdb0nu",
+          "name": "k8s-diagnose"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Plan rollback\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 08 remediate-rollback, after the two HTTP nodes \"Read deployment\" and \"Read replicasets\" (both GET with k8s-diagnose,\n// Never Error on, Include Response Headers and Status on, Timeout 8000). Reads the target from \"Load target\".\n// Output: one item { patch_url, patch_body_json, params_json, from_revision, to_revision, age_minutes, target_images, baseline }.\n// It does what `kubectl rollout undo` does: take the pod template of the newest ReplicaSet older than the current one, remove the\n// pod-template-hash label, and replace /spec/template of the Deployment with it (a JSON patch). Nothing comes from the AI.\n// When something cannot be read, params_json is '{}' and the database guard answers bad_params, so the refusal is recorded.\nconst S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)\nconst K8S = S.cluster.api_url;\nconst NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;\nconst t = $('Load target').first().json;\nconst [kind, name] = String(t.workload).split('/');\nif (kind !== 'deployment' || !NAME.test(name || '') || !NAME.test(t.namespace || '')) {\n  throw new Error('refusing to roll back: not a valid deployment name: ' + t.namespace + '/' + t.workload);\n}\nconst patchUrl = `${K8S}/apis/apps/v1/namespaces/${t.namespace}/deployments/${name}`;\nconst dResp = $('Read deployment').first().json;\nconst rResp = $('Read replicasets').first().json;\nconst dep = dResp && dResp.statusCode === 200 && dResp.body && dResp.body.spec ? dResp.body : null;\nconst items = rResp && rResp.statusCode === 200 && rResp.body && Array.isArray(rResp.body.items) ? rResp.body.items : null;\nconst REV = 'deployment.kubernetes.io/revision';\nconst imagesOf = (tpl) => (((tpl || {}).spec || {}).containers || []).map((c) => c.name + '=' + c.image);\n\nconst out = { incident_id: t.incident_id, patch_url: patchUrl, patch_body_json: '', params_json: '{}',\n  from_revision: null, to_revision: null, age_minutes: null, target_images: null, baseline: null };\n\nif (dep && items) {\n  const fromRev = Number(((dep.metadata || {}).annotations || {})[REV]);\n  const owned = items\n    .filter((r) => ((r.metadata || {}).ownerReferences || []).some((o) => o.kind === 'Deployment' && o.name === name))\n    .map((r) => ({ revision: Number((r.metadata.annotations || {})[REV]), created: Date.parse(r.metadata.creationTimestamp), template: (r.spec || {}).template }))\n    .filter((r) => Number.isInteger(r.revision) && r.revision > 0 && r.template);\n  const current = owned.find((r) => r.revision === fromRev);\n  const older = owned.filter((r) => r.revision < fromRev).sort((a, b) => b.revision - a.revision);\n  const curImages = JSON.stringify(imagesOf(current && current.template));\n  // the newest older revision whose containers differ from the current ones (a rollback to an identical template would change nothing)\n  const target = older.find((r) => JSON.stringify(imagesOf(r.template)) !== curImages) || null;\n  out.baseline = { replicas: dep.spec.replicas, ready: (dep.status && dep.status.readyReplicas) || 0,\n    generation: dep.metadata && dep.metadata.generation, revision: fromRev };\n  if (Number.isInteger(fromRev) && current && Number.isFinite(current.created)) {\n    const age = Math.max(0, Math.round((Date.now() - current.created) / 60000));\n    out.from_revision = fromRev; out.age_minutes = age;\n    out.to_revision = target ? target.revision : null;\n    out.params_json = JSON.stringify({ from_revision: fromRev, to_revision: out.to_revision, age_minutes: age });\n    if (target) {\n      const tpl = JSON.parse(JSON.stringify(target.template));\n      if (tpl.metadata && tpl.metadata.labels) delete tpl.metadata.labels['pod-template-hash'];\n      out.patch_body_json = JSON.stringify([{ op: 'replace', path: '/spec/template', value: tpl }]);\n      out.target_images = imagesOf(tpl);\n    }\n  }\n}\nreturn [{ json: out }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        -176
+      ],
+      "id": "020488da-ca3f-4cfc-ba48-77ba7289f231",
+      "name": "Plan rollback"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 08 remediate-*, node \"Request action\". Five parameters: incident id, action type, params (JSON string),\n-- requested_by ('policy' or an approver), approval id ('' when the policy acts alone).\n-- The guards run here, in the database, so a bug in a workflow cannot skip them and two calls cannot both pass:\n--   kill switch, incident still open, action enabled, workload allowlisted, cooldown, maximum attempts.\n--   Without an approval id the incident must be investigating or analyzed. With one it must be awaiting_approval and\n--   the approval must be 'approved', belong to this incident and this action type, and not have been used by an\n--   earlier action (reason 'approval_invalid' otherwise). An approval is good for exactly one action; the same\n--   cooldown, attempt and allowlist guards still apply to it. The allowlist is checked here as well as in 05 policy, so no caller can reach a workload that\n--   policy.yaml does not name (a pattern may contain *, which matches letters, digits and dashes).\n-- Scale (Phase 8): params is {\"from\": <current replicas>, \"to\": <target>}; the workflow computes them from the live Deployment and this query\n--   re-checks them against policy: bad_params (missing or not whole numbers), replicas_out_of_bounds (outside min_replicas..max_replicas),\n--   no_scale_change (to is not above from: scaling down is never automated), step_too_large (more than `step` at once).\n-- Rollback (Phase 8c): params is {\"from_revision\": n, \"to_revision\": n or null, \"age_minutes\": n} (age of the current ReplicaSet):\n--   bad_params (missing), no_previous_revision (nothing older to go back to), rollout_too_old (the current revision is older than\n--   max_change_age_minutes, default 60: this is then probably not a bad rollout, so a rollback is not offered).\n-- The incident row is the gate: only one caller can move it to 'remediating'.\n-- Policy is read for this application only (policy_config.app = 'kube-resolve').\n-- Dry-run actions are recorded but do not count toward cooldown or attempts and do not change the incident status.\n-- Returns one row: action_id, status ('executing' or 'skipped'), skipped_reason, dry_run, namespace, workload.\nWITH apr AS (                          -- the approval named by $5, when there is one\n  SELECT a.id, a.incident_id, a.proposed_action, a.status\n  FROM approvals a WHERE a.id = nullif($5::text, '')::bigint\n),\nc AS (\n  SELECT i.id, i.cluster, i.namespace, i.workload, i.status, i.attempt_count,\n         coalesce((SELECT (value->>'enabled')::boolean FROM policy_config WHERE app = 'kube-resolve' AND key = 'kill_switch'), false) AS killed,\n         coalesce((SELECT (value->>'enabled')::boolean FROM policy_config WHERE app = 'kube-resolve' AND key = 'dry_run'), true) AS dry,\n         (SELECT value->($2::text) FROM policy_config WHERE app = 'kube-resolve' AND key = 'actions') AS act,\n         EXISTS (\n           SELECT 1\n           FROM policy_config pc,\n                jsonb_array_elements(CASE WHEN jsonb_typeof(pc.value) = 'array' THEN pc.value ELSE '[]'::jsonb END) AS e,\n                jsonb_array_elements_text(CASE WHEN jsonb_typeof(e->'workloads') = 'array' THEN e->'workloads' ELSE '[]'::jsonb END) AS pat\n           WHERE pc.app = 'kube-resolve' AND pc.key = 'allowed_workloads'\n             AND e->>'cluster' = i.cluster AND e->>'namespace' = i.namespace\n             AND i.workload ~ ('^' || replace(regexp_replace(pat, '([^a-z0-9*/-])', '\\\\\\1', 'g'), '*', '[a-z0-9-]*') || '$')\n         ) AS allowed,\n         CASE WHEN ($3::jsonb->>'to') ~ '^[0-9]{1,3}$' THEN ($3::jsonb->>'to')::int END AS p_to,\n         CASE WHEN ($3::jsonb->>'from') ~ '^[0-9]{1,3}$' THEN ($3::jsonb->>'from')::int END AS p_from,\n         CASE WHEN ($3::jsonb->>'from_revision') ~ '^[0-9]{1,6}$' THEN ($3::jsonb->>'from_revision')::int END AS r_from,\n         CASE WHEN ($3::jsonb->>'to_revision') ~ '^[0-9]{1,6}$' THEN ($3::jsonb->>'to_revision')::int END AS r_to,\n         CASE WHEN ($3::jsonb->>'age_minutes') ~ '^[0-9]{1,6}$' THEN ($3::jsonb->>'age_minutes')::int END AS r_age,\n         (nullif($5::text, '') IS NOT NULL) AS has_appr,\n         EXISTS (\n           SELECT 1 FROM apr\n           WHERE apr.incident_id = i.id AND apr.status = 'approved' AND apr.proposed_action = $2::text\n             AND NOT EXISTS (SELECT 1 FROM actions u WHERE u.approval_id = apr.id AND u.status <> 'skipped')\n         ) AS appr_ok\n  FROM incidents i\n  WHERE i.id = $1\n),\ncd AS (\n  SELECT count(*) AS n\n  FROM actions a, c\n  WHERE a.cluster = c.cluster AND a.namespace = c.namespace AND a.workload = c.workload\n    AND a.action_type = $2 AND NOT a.dry_run AND a.status IN ('executing', 'succeeded', 'failed')\n    AND a.requested_at > now() - make_interval(mins => coalesce((c.act->>'cooldown_minutes')::int, 0))\n),\npre AS (\n  SELECT c.*,\n    CASE\n      WHEN c.killed THEN 'kill_switch'\n      WHEN NOT (CASE WHEN c.has_appr THEN c.status = 'awaiting_approval'\n                     ELSE c.status IN ('investigating', 'analyzed') END) THEN 'incident_not_open'\n      WHEN c.has_appr AND NOT c.appr_ok THEN 'approval_invalid'\n      WHEN c.act IS NULL OR coalesce((c.act->>'enabled')::boolean, false) IS NOT TRUE THEN 'action_disabled'\n      WHEN NOT c.allowed THEN 'not_allowlisted'\n      WHEN $2::text = 'scale' AND (c.p_to IS NULL OR c.p_from IS NULL) THEN 'bad_params'\n      WHEN $2::text = 'scale' AND (c.p_to > coalesce((c.act->>'max_replicas')::int, 0)\n                                   OR c.p_to < coalesce((c.act->>'min_replicas')::int, 1)) THEN 'replicas_out_of_bounds'\n      WHEN $2::text = 'scale' AND c.p_to <= c.p_from THEN 'no_scale_change'\n      WHEN $2::text = 'scale' AND c.p_to - c.p_from > coalesce((c.act->>'step')::int, 1) THEN 'step_too_large'\n      WHEN $2::text = 'rollback' AND (c.r_from IS NULL OR c.r_age IS NULL) THEN 'bad_params'\n      WHEN $2::text = 'rollback' AND (c.r_to IS NULL OR c.r_to >= c.r_from) THEN 'no_previous_revision'\n      WHEN $2::text = 'rollback' AND c.r_age > coalesce((c.act->>'max_change_age_minutes')::int, 60) THEN 'rollout_too_old'\n      WHEN (SELECT n FROM cd) > 0 THEN 'cooldown'\n      WHEN NOT c.dry AND c.attempt_count >= coalesce((c.act->>'max_attempts')::int, 1) THEN 'max_attempts'\n    END AS reason\n  FROM c\n),\ngate AS (\n  UPDATE incidents i\n  SET status = 'remediating', attempt_count = i.attempt_count + 1, last_action_at = now()\n  FROM pre\n  WHERE i.id = pre.id AND pre.reason IS NULL AND NOT pre.dry\n    AND (CASE WHEN pre.has_appr THEN i.status = 'awaiting_approval' ELSE i.status IN ('investigating', 'analyzed') END)\n  RETURNING i.id\n),\nfin AS (\n  SELECT pre.*,\n         coalesce(pre.reason,\n                  CASE WHEN NOT pre.dry AND NOT EXISTS (SELECT 1 FROM gate) THEN 'incident_not_open' END) AS final_reason\n  FROM pre\n),\nins AS (\n  INSERT INTO actions (incident_id, approval_id, cluster, namespace, workload, action_type, params, requested_by,\n                       dry_run, status, skipped_reason, started_at)\n  SELECT f.id, (SELECT apr.id FROM apr WHERE apr.incident_id = f.id), f.cluster, f.namespace, f.workload, $2, $3::jsonb, $4, f.dry,\n         CASE WHEN f.final_reason IS NULL THEN 'executing' ELSE 'skipped' END,\n         f.final_reason,\n         CASE WHEN f.final_reason IS NULL THEN now() END\n  FROM fin f\n  RETURNING id, status, skipped_reason, dry_run, namespace, workload, incident_id\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT ins.incident_id, 'action', 'system', '08-remediate',\n         (SELECT status FROM c),\n         CASE WHEN ins.status = 'executing' AND NOT ins.dry_run THEN 'remediating' ELSE (SELECT status FROM c) END,\n         jsonb_build_object('action_id', ins.id, 'action_type', $2, 'status', ins.status,\n                            'skipped_reason', ins.skipped_reason, 'dry_run', ins.dry_run)\n  FROM ins\n  RETURNING incident_id\n)\nSELECT ins.id AS action_id, ins.status, ins.skipped_reason, ins.dry_run, ins.namespace, ins.workload\nFROM ins;",
+        "options": {
+          "queryReplacement": "={{ [$('Execute Workflow Trigger').item.json.incident_id, 'rollback', $('Plan rollback').item.json.params_json, $('Execute Workflow Trigger').item.json.requested_by ?? 'policy', $('Execute Workflow Trigger').item.json.approval_id ?? ''] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1344,
+        -176
+      ],
+      "id": "77417a39-e2d7-4431-8c54-9e68056fe42c",
+      "name": "Request action",
+      "credentials": {
+        "postgres": {
+          "id": "3dmJsq1mXHkC431s",
+          "name": "incident-store-fail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Build rollback request\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 08 remediate-rollback, after \"Request action\" (sql/action-request.sql). Reads the plan from \"Plan rollback\".\n// Output: { skip: true, reason } when the guards said no, otherwise { skip: false, action_id, dry_run, patch_url, patch_body_json, from_revision, to_revision, target_images }.\nconst a = $input.first().json;\nconst plan = $('Plan rollback').first().json;\nif (a.status !== 'executing') {\n  return [{ json: { skip: true, action_id: a.action_id, reason: a.skipped_reason || 'not executing' } }];\n}\nif (!plan.patch_body_json || !Number.isInteger(plan.to_revision) || !Array.isArray(plan.target_images)) {\n  throw new Error('refusing to roll back: no valid plan');\n}\nreturn [{ json: { skip: false, action_id: a.action_id, dry_run: Boolean(a.dry_run), patch_url: plan.patch_url,\n  patch_body_json: plan.patch_body_json, from_revision: plan.from_revision, to_revision: plan.to_revision, target_images: plan.target_images } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        -176
+      ],
+      "id": "7cc62a38-d901-47c3-afa4-48f3acb3260f",
+      "name": "Build rollback request"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "d9544f83-7dac-4568-8a3b-6e27d5a81a6f",
+              "leftValue": "={{ $json.skip }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1792,
+        -176
+      ],
+      "id": "2b2c2294-cccd-48e7-b0a3-f0ed32aef159",
+      "name": "Skipped?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "9959630f-d6fb-40cc-b7f6-841f6d72852f",
+              "leftValue": "={{ $json.dry_run }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2016,
+        -80
+      ],
+      "id": "aa0b99c1-ee38-4be2-8723-c565eb868022",
+      "name": "Dry run?"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $json.patch_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json-patch+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json-patch+json",
+        "body": "={{ $json.patch_body_json }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 8000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2240,
+        16
+      ],
+      "id": "9b652721-a508-420d-baf1-8d771b006374",
+      "name": "Rollback",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "a7pwDKDDoxCiDfZ5",
+          "name": "k8s-remediate"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Evaluate patch\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 08 remediate-rollback, after the HTTP node \"Rollback\" (PATCH, Never Error on, Include Response Headers and Status on).\n// Output: { action_id, outcome ('succeeded' | 'failed'), result_json } for sql/action-finish.sql.\n// A 200 whose Deployment now carries the target images means the API accepted the change. Recovery is decided by 09 verify.\nconst req = $('Build rollback request').first().json;\nconst plan = $('Plan rollback').first().json;\nconst resp = $input.first().json;\nconst status = typeof resp.statusCode === 'number' ? resp.statusCode : 0;\nconst body = resp.body || {};\nconst now = ((((body.spec || {}).template || {}).spec || {}).containers || []).map((c) => c.name + '=' + c.image);\nconst ok = status === 200 && JSON.stringify(now) === JSON.stringify(req.target_images);\nconst result = {\n  http_status: status, from_revision: req.from_revision, to_revision: req.to_revision, target_images: req.target_images,\n  baseline: plan.baseline,\n  message: ok ? `rollback accepted by the API server (revision ${req.from_revision} -> template of revision ${req.to_revision})`\n              : String((body && body.message) || (resp.error && resp.error.message) || 'the Deployment does not show the target images').slice(0, 300),\n};\nreturn [{ json: { action_id: req.action_id, outcome: ok ? 'succeeded' : 'failed', result_json: JSON.stringify(result) } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        16
+      ],
+      "id": "5ef47090-5961-4559-bebb-1c498a06a99b",
+      "name": "Evaluate patch"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 08 remediate-*, node \"Finish action\". Three parameters: action id, outcome ('succeeded' or 'failed'),\n-- result as a JSON string.\n-- Closes an action that is 'executing' (a second call changes nothing) and moves the incident on:\n--   real action succeeded -> verifying      real action failed -> escalated\n--   dry run (either outcome) -> back to 'analyzed' (also from 'awaiting_approval', an approved dry run): nothing was\n--   changed, so nothing needs verifying\n-- Returns one row: action_id, status, incident_status. No row when the action was not executing.\nWITH a AS (\n  UPDATE actions SET status = $2, result = $3::jsonb, finished_at = now()\n  WHERE id = $1 AND status = 'executing'\n  RETURNING id, incident_id, dry_run, status\n),\ninc AS (\n  UPDATE incidents i\n  SET status = CASE WHEN a.dry_run THEN 'analyzed'\n                    WHEN a.status = 'succeeded' THEN 'verifying'\n                    ELSE 'escalated' END\n  FROM a\n  WHERE i.id = a.incident_id AND (a.dry_run AND i.status IN ('investigating', 'analyzed', 'awaiting_approval') OR i.status = 'remediating')\n  RETURNING i.id, i.status\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT a.incident_id, 'action', 'system', '08-remediate',\n         CASE WHEN a.dry_run THEN inc.status ELSE 'remediating' END, inc.status,\n         jsonb_build_object('action_id', a.id, 'status', a.status, 'dry_run', a.dry_run, 'result', $3::jsonb)\n  FROM a JOIN inc ON inc.id = a.incident_id\n  RETURNING incident_id\n)\nSELECT a.id AS action_id, a.status, (SELECT status FROM inc) AS incident_status FROM a;",
+        "options": {
+          "queryReplacement": "={{ [$json.action_id, $json.outcome, $json.result_json] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2688,
+        16
+      ],
+      "id": "c5614458-af4b-4fc5-a78e-501ee8e093c4",
+      "name": "Finish action",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "1759a0ed-7eef-45f9-90c7-ffc116afcebb",
+              "leftValue": "={{ $('Evaluate patch').item.json.outcome }}",
+              "rightValue": "succeeded",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2912,
+        16
+      ],
+      "id": "c695be03-9851-4f7f-853c-083502047314",
+      "name": "Succeeded?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "2PcCCazAoVnWmTaI",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/2PcCCazAoVnWmTaI",
+          "cachedResultName": "09-verify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($('Execute Workflow Trigger').item.json.incident_id) }}",
+            "action_id": "={{ Number($('Evaluate patch').item.json.action_id) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "action_id",
+              "displayName": "action_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        3136,
+        -80
+      ],
+      "id": "99a07c0a-db46-419c-99f3-a716467620b0",
+      "name": "Verify"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 08 remediate-*, node \"Finish action\". Three parameters: action id, outcome ('succeeded' or 'failed'),\n-- result as a JSON string.\n-- Closes an action that is 'executing' (a second call changes nothing) and moves the incident on:\n--   real action succeeded -> verifying      real action failed -> escalated\n--   dry run (either outcome) -> back to 'analyzed' (also from 'awaiting_approval', an approved dry run): nothing was\n--   changed, so nothing needs verifying\n-- Returns one row: action_id, status, incident_status. No row when the action was not executing.\nWITH a AS (\n  UPDATE actions SET status = $2, result = $3::jsonb, finished_at = now()\n  WHERE id = $1 AND status = 'executing'\n  RETURNING id, incident_id, dry_run, status\n),\ninc AS (\n  UPDATE incidents i\n  SET status = CASE WHEN a.dry_run THEN 'analyzed'\n                    WHEN a.status = 'succeeded' THEN 'verifying'\n                    ELSE 'escalated' END\n  FROM a\n  WHERE i.id = a.incident_id AND (a.dry_run AND i.status IN ('investigating', 'analyzed', 'awaiting_approval') OR i.status = 'remediating')\n  RETURNING i.id, i.status\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT a.incident_id, 'action', 'system', '08-remediate',\n         CASE WHEN a.dry_run THEN inc.status ELSE 'remediating' END, inc.status,\n         jsonb_build_object('action_id', a.id, 'status', a.status, 'dry_run', a.dry_run, 'result', $3::jsonb)\n  FROM a JOIN inc ON inc.id = a.incident_id\n  RETURNING incident_id\n)\nSELECT a.id AS action_id, a.status, (SELECT status FROM inc) AS incident_status FROM a;",
+        "options": {
+          "queryReplacement": "={{ [$('Build rollback request').item.json.action_id, 'succeeded', JSON.stringify({ dry_run: true, would_patch: $('Build rollback request').item.json.patch_url, from_revision: $('Build rollback request').item.json.from_revision, to_revision: $('Build rollback request').item.json.to_revision, target_images: $('Build rollback request').item.json.target_images })] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2240,
+        -176
+      ],
+      "id": "9606ceb2-7fab-4afe-b709-90df3c4d98ac",
+      "name": "Finish dry run",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const v = $('Verify').first().json;\nreturn [{ json: { ok: v.ok === true, data: { action_id: $('Evaluate patch').first().json.action_id, verify: v.data || null }, error: v.error || null } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        -80
+      ],
+      "id": "c3af31ca-ac5a-41ab-b20a-e457f73532a8",
+      "name": "Return"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Build scale request').first().json;\nreturn [{ json: { ok: false, data: { skipped: true, action_id: r.action_id, reason: r.reason }, error: 'scale failed' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3136,
+        112
+      ],
+      "id": "ac475e2d-f32c-43e1-a986-5384149722bd",
+      "name": "Return failed"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Build scale request').first().json;\nreturn [{ json: { ok: true, data: { dry_run: true, action_id: r.action_id}, error: null } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        -176
+      ],
+      "id": "2768dba7-a685-476e-86e5-96a524d75bfe",
+      "name": "Return dry run"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Build scale request').first().json;\nreturn [{ json: { ok: true, data: { skipped: true, action_id: r.action_id, reason: r.reason }, error: null } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        -272
+      ],
+      "id": "d33e1718-421f-43f8-a4eb-800c57713eeb",
+      "name": "Return skipped"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "e1f37FcqpwtmT5rD",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/e1f37FcqpwtmT5rD",
+          "cachedResultName": "17-settings"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        -176
+      ],
+      "id": "07c9335f-26f5-4747-ba74-b7ca584b0212",
+      "name": "Settings"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load target": {
+      "main": [
+        [
+          {
+            "node": "Read deployment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read deployment": {
+      "main": [
+        [
+          {
+            "node": "Read replicasets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read replicasets": {
+      "main": [
+        [
+          {
+            "node": "Plan rollback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan rollback": {
+      "main": [
+        [
+          {
+            "node": "Request action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request action": {
+      "main": [
+        [
+          {
+            "node": "Build rollback request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build rollback request": {
+      "main": [
+        [
+          {
+            "node": "Skipped?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skipped?": {
+      "main": [
+        [
+          {
+            "node": "Return skipped",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Dry run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dry run?": {
+      "main": [
+        [
+          {
+            "node": "Finish dry run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rollback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rollback": {
+      "main": [
+        [
+          {
+            "node": "Evaluate patch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate patch": {
+      "main": [
+        [
+          {
+            "node": "Finish action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finish action": {
+      "main": [
+        [
+          {
+            "node": "Succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Verify",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finish dry run": {
+      "main": [
+        [
+          {
+            "node": "Return dry run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Load target",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "78f908f6-2cbc-4204-8141-485727cbdbf9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "hEwlNnD2WE9jwR9R",
+  "tags": []
+}

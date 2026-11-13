@@ -1,0 +1,431 @@
+{
+  "name": "03-diagnose",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "incident_id",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        96
+      ],
+      "id": "8cd5da56-19b9-4810-b539-987f129e4806",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 03 diagnose, node \"Load incident\". One parameter: the incident id (see workflows/specs/03-diagnose.md).\n-- One row: the incident plus the pods named by its latest firing alert (a JSON array of pod names).\nSELECT i.id AS incident_id, i.cluster, i.namespace, i.workload, i.alert_type, i.severity,\n       i.started_at, i.reopen_count,\n       coalesce((SELECT e.detail->'pods'\n                 FROM incident_events e\n                 WHERE e.incident_id = i.id\n                   AND jsonb_typeof(e.detail->'pods') = 'array'\n                   AND coalesce(e.detail->>'alert_status', 'firing') = 'firing'\n                   AND coalesce(e.detail->>'reason', '') <> 'alert cleared'\n                 ORDER BY e.id DESC LIMIT 1), '[]'::jsonb) AS pods\nFROM incidents i\nWHERE i.id = $1;\n",
+        "options": {
+          "queryReplacement": "={{ [$('Execute Workflow Trigger').item.json.incident_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        96
+      ],
+      "id": "64425dfa-441f-4341-beb9-e9cfde79ca78",
+      "name": "Load incident",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Plan requests\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Used by 03 diagnose (one workflow for every alert type: the alert type in the incident decides what is planned).\n// Input : one item from the Postgres node \"Load incident\" (workflows/sql/diagnose-load.sql).\n// Output: one item per read-only request: { key, kind, ref, target, source, url, expects }.\n//   target 'k8s'     -> HTTP node \"K8s requests\"     (credential k8s-diagnose)\n//   target 'metrics' -> HTTP node \"Metrics requests\" (no credential: never send the ServiceAccount token to Prometheus or Loki)\n// Nothing here changes the cluster. Every name is validated before it is put in a URL or a query.\nconst S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)\nconst K8S = S.cluster.api_url;\nconst PROM = S.prometheus.url;\nconst LOKI = S.loki.url;\nconst MAX_PODS = 3;            // pods investigated one by one; the namespace pod list covers the rest\nconst LOOKBACK_MIN = 30;       // metric and log window\n\nconst inc = $input.first().json;\nconst NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;   // no dots: names go into PromQL and LogQL regexes\nconst ok = (s) => typeof s === 'string' && s.length <= 253 && NAME.test(s);\n\nconst ns = inc.namespace;\nif (!ok(ns)) throw new Error('bad namespace name: ' + ns);\nconst [kind, name] = String(inc.workload || '').split('/');\nif (!ok(name)) throw new Error('bad workload name: ' + inc.workload);\n\nlet pods = inc.pods;\nif (typeof pods === 'string') { try { pods = JSON.parse(pods); } catch (e) { pods = []; } }\npods = (Array.isArray(pods) ? pods : []).filter(ok).slice(0, MAX_PODS);\n\nconst reqs = [];\nconst k8s = (key, kind_, ref, path) => reqs.push({ key, kind: kind_, ref, target: 'k8s', source: 'kubernetes', url: K8S + path, expects: 'json' });\nconst text = (key, kind_, ref, path) => reqs.push({ key, kind: kind_, ref, target: 'k8s', source: 'kubernetes', url: K8S + path, expects: 'text' });\nconst prom = (ref, q) => reqs.push({ key: 'prom:' + ref, kind: 'metric', ref, target: 'metrics', source: 'prometheus',\n  url: PROM + '/api/v1/query?query=' + encodeURIComponent(q), expects: 'json' });\nconst loki = (ref, q) => {\n  const end = Date.now();\n  const start = end - LOOKBACK_MIN * 60 * 1000;\n  reqs.push({ key: 'loki:' + ref, kind: 'loki_logs', ref, target: 'metrics', source: 'loki', expects: 'json',\n    url: LOKI + '/loki/api/v1/query_range?query=' + encodeURIComponent(q) + '&limit=100&direction=backward&start=' + start + '000000&end=' + end + '000000' });\n};\nconst evq = (obj) => `/api/v1/namespaces/${ns}/events?fieldSelector=${encodeURIComponent('involvedObject.name=' + obj)}`;\n\nconst POD_TYPES = ['CrashLoopBackOff', 'ImagePullBackOff', 'OOMKilled', 'PodPending'];\nconst type = inc.alert_type;\n\nif (POD_TYPES.includes(type)) {\n  for (const p of pods) {\n    k8s('pod:' + p, 'pod_status', p, `/api/v1/namespaces/${ns}/pods/${p}`);\n    k8s('events:' + p, 'events', p, evq(p));\n    if (type === 'CrashLoopBackOff' || type === 'OOMKilled') {\n      // No container parameter: fine for single-container pods; a multi-container pod answers 400 and is recorded as such.\n      text('logs:' + p, 'logs_current', p, `/api/v1/namespaces/${ns}/pods/${p}/log?tailLines=200`);\n      text('logs-previous:' + p, 'logs_previous', p, `/api/v1/namespaces/${ns}/pods/${p}/log?tailLines=200&previous=true`);\n    }\n  }\n  k8s('namespace-pods', 'namespace_pods', ns, `/api/v1/namespaces/${ns}/pods`);\n  if (kind === 'deployment') {\n    k8s('deployment', 'deployment', name, `/apis/apps/v1/namespaces/${ns}/deployments/${name}`);\n    k8s('replicasets', 'replicasets', name, `/apis/apps/v1/namespaces/${ns}/replicasets`);\n  }\n  if (type === 'PodPending') k8s('nodes', 'nodes', 'all', '/api/v1/nodes');\n  if (kind === 'deployment') {\n    const sel = `namespace=\"${ns}\",pod=~\"${name}-.+\"`;\n    prom('restarts', `sum(increase(kube_pod_container_status_restarts_total{${sel}}[${LOOKBACK_MIN}m]))`);\n    prom('last-terminated', `kube_pod_container_status_last_terminated_reason{${sel}} == 1`);\n    prom('waiting', `kube_pod_container_status_waiting_reason{${sel}} == 1`);\n    if (type === 'OOMKilled') {\n      prom('memory-used', `max by (pod) (container_memory_working_set_bytes{${sel},container!=\"\"})`);\n      prom('memory-limit', `max by (pod) (kube_pod_container_resource_limits{${sel},resource=\"memory\"})`);\n    }\n    loki('app-logs', `{${sel}}`);\n  }\n} else if (type === 'DeploymentUnavailable') {\n  if (kind !== 'deployment') throw new Error('DeploymentUnavailable needs a deployment workload, got ' + inc.workload);\n  k8s('deployment', 'deployment', name, `/apis/apps/v1/namespaces/${ns}/deployments/${name}`);\n  k8s('replicasets', 'replicasets', name, `/apis/apps/v1/namespaces/${ns}/replicasets`);\n  k8s('events:' + name, 'events', name, evq(name));\n  k8s('namespace-pods', 'namespace_pods', ns, `/api/v1/namespaces/${ns}/pods`);\n  for (const p of pods) k8s('events:' + p, 'events', p, evq(p));\n  const sel = `namespace=\"${ns}\",pod=~\"${name}-.+\"`;\n  prom('unavailable', `kube_deployment_status_replicas_unavailable{namespace=\"${ns}\",deployment=\"${name}\"}`);\n  prom('restarts', `sum(increase(kube_pod_container_status_restarts_total{${sel}}[${LOOKBACK_MIN}m]))`);\n  prom('waiting', `kube_pod_container_status_waiting_reason{${sel}} == 1`);\n  loki('app-logs', `{${sel}}`);\n} else if (type === 'HighCPU') {\n  // CPU saturation (Phase 8b): read-only evidence about load, limits, throttling and replica count. Scale is the fix this evidence can support.\n  if (kind !== 'deployment') throw new Error('HighCPU needs a deployment workload, got ' + inc.workload);\n  k8s('deployment', 'deployment', name, `/apis/apps/v1/namespaces/${ns}/deployments/${name}`);\n  k8s('replicasets', 'replicasets', name, `/apis/apps/v1/namespaces/${ns}/replicasets`);\n  k8s('events:' + name, 'events', name, evq(name));\n  k8s('namespace-pods', 'namespace_pods', ns, `/api/v1/namespaces/${ns}/pods`);\n  for (const p of pods) k8s('events:' + p, 'events', p, evq(p));\n  const sel = `namespace=\\\"${ns}\\\",pod=~\\\"${name}-.+\\\"`;\n  prom('cpu-used', `sum by (pod) (rate(container_cpu_usage_seconds_total{${sel},container!=\\\"\\\"}[2m]))`);\n  prom('cpu-limit', `sum by (pod) (kube_pod_container_resource_limits{${sel},resource=\\\"cpu\\\"})`);\n  prom('cpu-throttled', `sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{${sel},container!=\\\"\\\"}[2m])) / sum by (pod) (rate(container_cpu_cfs_periods_total{${sel},container!=\\\"\\\"}[2m]))`);\n  prom('restarts', `sum(increase(kube_pod_container_status_restarts_total{${sel}}[${LOOKBACK_MIN}m]))`);\n  loki('app-logs', `{${sel}}`);\n} else if (type === 'PVCPending') {\n  if (kind !== 'pvc') throw new Error('PVCPending needs a pvc workload, got ' + inc.workload);\n  k8s('pvc', 'pvc', name, `/api/v1/namespaces/${ns}/persistentvolumeclaims/${name}`);\n  k8s('events:' + name, 'events', name, evq(name));\n  k8s('namespace-pods', 'namespace_pods', ns, `/api/v1/namespaces/${ns}/pods`);\n  prom('pvc-phase', `kube_persistentvolumeclaim_status_phase{namespace=\"${ns}\",persistentvolumeclaim=\"${name}\"} == 1`);\n} else {\n  throw new Error('no diagnose plan for alert type ' + type);\n}\n\n// Always: which kube-resolve alerts are firing in this namespace right now (confirms the alert is still active).\nprom('alerts-firing', `ALERTS{kube_resolve=\"true\",namespace=\"${ns}\",alertstate=\"firing\"}`);\n\nreturn reqs.map((r) => ({ json: r }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        96
+      ],
+      "id": "0937d0db-0529-4666-963e-c4920f7375b6",
+      "name": "Plan requests"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "f3272f2b-28c1-4644-af75-28ffd5d0a169",
+              "leftValue": "={{ $json.target }}",
+              "rightValue": "k8s",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        896,
+        0
+      ],
+      "id": "9959e915-1e26-4f40-ace4-1f0061297e1d",
+      "name": "Only Kubernetes"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "f8a9ebae-18af-4e13-a937-88095a3ba8fe",
+              "leftValue": "={{ $json.target }}",
+              "rightValue": "metrics",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        896,
+        192
+      ],
+      "id": "75a28718-c50a-4e46-9660-b00fcfc5a446",
+      "name": "Only metrics"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 6,
+              "batchInterval": 0
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "5e1d0550-b060-4aa0-a6ad-d1c42d2af3e8",
+      "name": "K8s requests",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "kB7GQ6890bcdb0nu",
+          "name": "k8s-diagnose"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 6,
+              "batchInterval": 0
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        192
+      ],
+      "id": "ffb0eb6e-2d80-48fd-b77a-a692a1b3d328",
+      "name": "Metrics requests",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1344,
+        96
+      ],
+      "id": "5c59098a-5aef-41ed-8309-e8e9a18df609",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Build evidence\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Used by 03 diagnose. Sits after \"Merge\" (append of \"K8s requests\" and \"Metrics requests\").\n// Input : one item per response from the two HTTP nodes (Never Error ON, Include Response Headers and Status ON,\n//         On Error = Continue (regular output)). The request that produced each response is found with\n//         $('Plan requests').itemMatching(index).\n// Output: ONE item: { incident_id, rows, hints, likely_category, partial, errors, event_detail }\n//   rows  = evidence rows for the Postgres node \"Save evidence\" ({ source, kind, payload, redacted })\n//   hints = deterministic findings read from the evidence (no AI), most specific first\n// Everything is redacted before it leaves this node. Pod specs are summarised, never copied (no env vars).\nconst MAX_LOG_LINES = 100;\nconst MAX_LOG_BYTES = 8000;\nconst MAX_EVENTS = 15;\nconst MAX_PAYLOAD_CHARS = 16000;\nconst RECENT_ROLLOUT_MIN = 30;\n\nconst incident = $('Load incident').first().json;\nconst inputs = $input.all();\n\n// ------------------------------------------------------------------ redaction\nconst RULES = [\n  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[REDACTED:private-key]'],\n  [/\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}/g, '[REDACTED:jwt]'],\n  [/\\bBearer\\s+[A-Za-z0-9._~+\\/=-]{8,}/gi, 'Bearer [REDACTED]'],\n  [/\\bxox[abposr]-[A-Za-z0-9-]{8,}/g, '[REDACTED:slack-token]'],\n  [/\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b/g, '[REDACTED:aws-key]'],\n  [/\\bgh[pousr]_[A-Za-z0-9]{20,}/g, '[REDACTED:github-token]'],\n  [/\\bAIza[0-9A-Za-z_-]{30,}/g, '[REDACTED:google-key]'],\n  [/(:\\/\\/[^\\s:@\\/]+:)[^\\s@\\/]+@/g, '$1[REDACTED]@'],\n  [/(\\b[\\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\\w.-]*[\"']?\\s*[=:]\\s*)(\"[^\"]*\"|'[^']*'|[^\\s,;&\"']+)/gi, '$1[REDACTED]'],\n];\nfunction redactText(s) {\n  let out = String(s);\n  for (const [re, rep] of RULES) out = out.replace(re, rep);\n  return out;\n}\nfunction redactDeep(v, depth = 0) {\n  if (depth > 8) return '[TRUNCATED:depth]';\n  if (typeof v === 'string') return redactText(v);\n  if (Array.isArray(v)) return v.map((x) => redactDeep(x, depth + 1));\n  if (v && typeof v === 'object') {\n    const o = {};\n    for (const k of Object.keys(v)) o[k] = redactDeep(v[k], depth + 1);\n    return o;\n  }\n  return v;\n}\n\n// ------------------------------------------------------------------ summarisers (Kubernetes objects -> small facts)\nconst stateOf = (s) => {\n  if (!s) return null;\n  if (s.waiting) return { phase: 'waiting', reason: s.waiting.reason, message: s.waiting.message };\n  if (s.running) return { phase: 'running', startedAt: s.running.startedAt };\n  if (s.terminated) {\n    const t = s.terminated;\n    return { phase: 'terminated', reason: t.reason, exitCode: t.exitCode, signal: t.signal, message: t.message,\n             startedAt: t.startedAt, finishedAt: t.finishedAt };\n  }\n  return null;\n};\nconst conds = (list) => (list || []).map((c) => ({ type: c.type, status: c.status, reason: c.reason, message: c.message }));\nconst images = (spec) => ((spec && spec.containers) || []).map((c) => c.image);\n\nfunction podSummary(p) {\n  const spec = p.spec || {}, st = p.status || {};\n  return {\n    name: p.metadata && p.metadata.name,\n    phase: st.phase, node: spec.nodeName || null, startTime: st.startTime, qos: st.qosClass,\n    owners: ((p.metadata && p.metadata.ownerReferences) || []).map((o) => `${o.kind}/${o.name}`),\n    conditions: conds(st.conditions),\n    containers: (spec.containers || []).map((c) => ({ name: c.name, image: c.image, resources: c.resources || {} })),\n    containerStatuses: (st.containerStatuses || []).concat(st.initContainerStatuses || []).map((c) => ({\n      name: c.name, image: c.image, ready: c.ready, restartCount: c.restartCount,\n      state: stateOf(c.state), lastState: stateOf(c.lastState),\n    })),\n    volumes: (spec.volumes || []).map((v) => ({\n      name: v.name,\n      claim: v.persistentVolumeClaim && v.persistentVolumeClaim.claimName,\n      secret: v.secret && v.secret.secretName,           // names only, never contents\n      configMap: v.configMap && v.configMap.name,\n    })),\n  };\n}\nfunction eventsSummary(body) {\n  const items = (body && body.items) || [];\n  return items.map((e) => ({\n    type: e.type, reason: e.reason, message: e.message, count: e.count || 1,\n    last: e.lastTimestamp || e.eventTime || (e.metadata && e.metadata.creationTimestamp),\n    from: (e.source && e.source.component) || e.reportingComponent,\n    object: e.involvedObject ? `${e.involvedObject.kind}/${e.involvedObject.name}` : null,\n  })).sort((a, b) => String(a.last).localeCompare(String(b.last))).slice(-MAX_EVENTS);\n}\nfunction logsSummary(body) {\n  const lines = String(body || '').split('\\n');\n  if (lines.length && lines[lines.length - 1] === '') lines.pop();\n  let kept = lines.slice(-MAX_LOG_LINES);\n  let text = kept.join('\\n');\n  let truncated = lines.length > kept.length;\n  if (text.length > MAX_LOG_BYTES) { text = text.slice(-MAX_LOG_BYTES); truncated = true; }\n  return { available: true, truncated, lines: text === '' ? 0 : text.split('\\n').length, text, untrusted: true };\n}\nfunction deploymentSummary(d) {\n  const spec = d.spec || {}, st = d.status || {};\n  return {\n    name: d.metadata && d.metadata.name, generation: d.metadata && d.metadata.generation, observedGeneration: st.observedGeneration,\n    replicas: spec.replicas, updated: st.updatedReplicas || 0, ready: st.readyReplicas || 0,\n    available: st.availableReplicas || 0, unavailable: st.unavailableReplicas || 0,\n    strategy: spec.strategy && spec.strategy.type, progressDeadlineSeconds: spec.progressDeadlineSeconds,\n    images: images(spec.template && spec.template.spec), conditions: conds(st.conditions),\n  };\n}\nfunction replicaSetsSummary(body, deployment) {\n  const items = ((body && body.items) || []).filter((r) =>\n    ((r.metadata && r.metadata.ownerReferences) || []).some((o) => o.kind === 'Deployment' && o.name === deployment));\n  return items.map((r) => ({\n    name: r.metadata.name, revision: Number((r.metadata.annotations || {})['deployment.kubernetes.io/revision'] || 0),\n    created: r.metadata.creationTimestamp, images: images(r.spec && r.spec.template && r.spec.template.spec),\n    replicas: (r.spec && r.spec.replicas) || 0, ready: (r.status && r.status.readyReplicas) || 0,\n  })).sort((a, b) => b.revision - a.revision).slice(0, 5);\n}\nfunction workloadOf(p) {\n  const o = ((p.metadata && p.metadata.ownerReferences) || [])[0];\n  if (!o) return 'pod/' + p.metadata.name;\n  if (o.kind === 'ReplicaSet') return 'deployment/' + o.name.replace(/-[a-z0-9]{8,10}$/, '');\n  return o.kind.toLowerCase() + '/' + o.name;\n}\nfunction namespacePodsSummary(body) {\n  const items = (body && body.items) || [];\n  const pods = items.slice(0, 40).map((p) => {\n    const cs = (p.status && p.status.containerStatuses) || [];\n    const waiting = cs.map((c) => c.state && c.state.waiting && c.state.waiting.reason).filter(Boolean);\n    const ready = cs.length > 0 && cs.every((c) => c.ready);\n    return { name: p.metadata.name, workload: workloadOf(p), phase: p.status && p.status.phase, ready,\n             restarts: cs.reduce((n, c) => n + (c.restartCount || 0), 0), waiting, node: p.spec && p.spec.nodeName };\n  });\n  const bad = {};\n  for (const p of pods) if (!(p.phase === 'Succeeded') && !p.ready) bad[p.workload] = (bad[p.workload] || 0) + 1;\n  return { total: items.length, shown: pods.length, unhealthy_workloads: bad, pods };\n}\nfunction nodesSummary(body) {\n  return ((body && body.items) || []).map((n) => {\n    const c = conds((n.status && n.status.conditions) || []);\n    const ready = c.find((x) => x.type === 'Ready');\n    return {\n      name: n.metadata.name, ready: ready ? ready.status : 'Unknown',\n      pressure: c.filter((x) => /Pressure$/.test(x.type) && x.status === 'True').map((x) => x.type),\n      allocatable: n.status && n.status.allocatable && { cpu: n.status.allocatable.cpu, memory: n.status.allocatable.memory },\n    };\n  });\n}\nfunction pvcSummary(p) {\n  return {\n    name: p.metadata && p.metadata.name, phase: p.status && p.status.phase,\n    storageClassName: p.spec && p.spec.storageClassName, volumeName: p.spec && p.spec.volumeName,\n    requested: p.spec && p.spec.resources && p.spec.resources.requests && p.spec.resources.requests.storage,\n    accessModes: p.spec && p.spec.accessModes,\n  };\n}\nfunction promSummary(body) {\n  const r = (body && body.data && body.data.result) || [];\n  return r.slice(0, 20).map((s) => {\n    const m = s.metric || {};\n    const keep = {};\n    for (const k of ['pod', 'container', 'reason', 'alertname', 'alert_type', 'namespace', 'deployment', 'persistentvolumeclaim', 'phase']) if (m[k] !== undefined) keep[k] = m[k];\n    return { metric: keep, value: s.value && s.value[1] };\n  });\n}\nfunction lokiSummary(body) {\n  const streams = (body && body.data && body.data.result) || [];\n  const rows = [];\n  for (const s of streams) for (const v of s.values || []) rows.push({ ts: Number(String(v[0]).slice(0, 13)), pod: s.stream && s.stream.pod, line: String(v[1]).slice(0, 400) });\n  rows.sort((a, b) => a.ts - b.ts);\n  const kept = rows.slice(-MAX_LOG_LINES).map((r) => ({ ts: new Date(r.ts).toISOString(), pod: r.pod, line: r.line }));\n  return { lines: kept.length, entries: kept, untrusted: true };\n}\n\n// ------------------------------------------------------------------ collect\nconst rows = [];\nconst errors = [];\nconst added = {};   // key -> built value, for the hint rules\nconst add = (source, kind, ref, payload) => {\n  rows.push({ source, kind, payload: Object.assign({ ref }, payload), redacted: true });\n};\n\ninputs.forEach((it, idx) => {\n  let req;\n  try { req = $('Plan requests').itemMatching(idx).json; } catch (e) { req = null; }\n  if (!req) { errors.push({ key: 'unknown#' + idx, status: 0, message: 'could not match response to request' }); return; }\n  const r = it.json || {};\n  const status = typeof r.statusCode === 'number' ? r.statusCode : 0;\n  const body = r.body !== undefined ? r.body : r.data;\n  const msg = (body && body.message) || (r.error && r.error.message) || r.statusMessage || '';\n\n  if (req.kind === 'pod_status' && status === 404) { added[req.key] = { missing: true }; add('kubernetes', 'pod_status', req.ref, { missing: true }); return; }\n  if ((req.kind === 'logs_current' || req.kind === 'logs_previous') && status >= 400 && status < 500) {\n    const v = { available: false, reason: String(msg).slice(0, 200) };\n    added[req.key] = v; add('kubernetes', req.kind, req.ref, v); return;\n  }\n  if (status < 200 || status >= 300) {\n    errors.push({ key: req.key, status, message: String(msg).slice(0, 200) });\n    add(req.source, 'collection_error', req.ref, { request: req.key, status, message: String(msg).slice(0, 200) });\n    return;\n  }\n\n  let v;\n  switch (req.kind) {\n    case 'pod_status': v = podSummary(body); break;\n    case 'events': v = { events: eventsSummary(body) }; break;\n    case 'logs_current': case 'logs_previous': v = logsSummary(body); break;\n    case 'deployment': v = deploymentSummary(body); break;\n    case 'replicasets': v = { replicasets: replicaSetsSummary(body, req.ref) }; break;\n    case 'namespace_pods': v = namespacePodsSummary(body); break;\n    case 'nodes': v = { nodes: nodesSummary(body) }; break;\n    case 'pvc': v = pvcSummary(body); break;\n    case 'metric':\n      if (!body || body.status !== 'success') {\n        errors.push({ key: req.key, status, message: 'prometheus status ' + (body && body.status) });\n        add(req.source, 'collection_error', req.ref, { request: req.key, status, message: 'prometheus status ' + (body && body.status) });\n        return;\n      }\n      v = { query: req.ref, series: promSummary(body) }; break;\n    case 'loki_logs': v = lokiSummary(body); break;\n    default: v = { note: 'unknown request kind' };\n  }\n  added[req.key] = v;\n  add(req.source, req.kind, req.ref, v);\n});\n\n// ------------------------------------------------------------------ hints (deterministic findings, no AI)\nconst hints = [];\nconst hint = (code, category, strength, detail, refs) => hints.push({ code, category, strength, detail: String(detail).slice(0, 300), refs: refs || [] });\n\nconst podKeys = Object.keys(added).filter((k) => k.startsWith('pod:') && !added[k].missing);\nfor (const key of podKeys) {\n  const p = added[key];\n  const ref = 'pod_status:' + p.name;\n  for (const c of p.containerStatuses || []) {\n    const waiting = c.state && c.state.phase === 'waiting' ? c.state : null;\n    const term = (c.lastState && c.lastState.phase === 'terminated' ? c.lastState : null) || (c.state && c.state.phase === 'terminated' ? c.state : null);\n    const lim = (p.containers.find((x) => x.name === c.name) || {}).resources;\n    if (term && term.reason === 'OOMKilled') {\n      const ml = lim && lim.limits && lim.limits.memory;\n      hint('oom_killed', 'resource', 'strong', `container ${c.name} was OOMKilled (exit ${term.exitCode})${ml ? ', memory limit ' + ml : ''}`, [ref]);\n    } else if (waiting && /^(ErrImagePull|ImagePullBackOff|InvalidImageName)$/.test(waiting.reason || '')) {\n      hint('image_pull_failed', 'deployment', 'strong', `container ${c.name} image ${c.image}: ${waiting.reason}: ${waiting.message || ''}`, [ref]);\n    } else if (waiting && /^CreateContainer(Config)?Error$/.test(waiting.reason || '')) {\n      hint('container_config_error', 'config', 'strong', `container ${c.name}: ${waiting.reason}: ${waiting.message || ''}`, [ref]);\n    } else if (term && term.exitCode && term.exitCode !== 0) {\n      hint('app_crash', 'app_error', 'strong', `container ${c.name} exited with code ${term.exitCode}${term.reason ? ' (' + term.reason + ')' : ''}, ${c.restartCount} restarts`, [ref]);\n    } else if (term && term.exitCode === 0 && c.restartCount > 0 && waiting) {\n      hint('exited_cleanly_but_restarting', 'app_error', 'weak', `container ${c.name} exits with code 0 and is restarted (${c.restartCount} restarts)`, [ref]);\n    }\n  }\n  const sched = (p.conditions || []).find((c) => c.type === 'PodScheduled' && c.status === 'False');\n  if (sched) {\n    const m = sched.message || '';\n    hint('unschedulable', 'scheduling', 'strong', `${sched.reason}: ${m}`, [ref]);\n    if (/Insufficient (cpu|memory)/i.test(m)) hint('insufficient_resources', 'resource', 'strong', m.match(/Insufficient (cpu|memory)/i)[0] + ' on the nodes', [ref]);\n    if (/untolerated taint/i.test(m)) hint('taint_not_tolerated', 'scheduling', 'strong', m, [ref]);\n    if (/node affinity|node selector/i.test(m)) hint('node_selector_mismatch', 'scheduling', 'strong', m, [ref]);\n    if (/unbound immediate PersistentVolumeClaims|persistentvolumeclaim \".*\" not found/i.test(m)) hint('pvc_unbound', 'storage', 'strong', m, [ref]);\n  }\n}\nfor (const key of Object.keys(added).filter((k) => k.startsWith('events:'))) {\n  for (const e of added[key].events || []) {\n    const m = e.message || '';\n    if (e.reason === 'FailedMount' || e.reason === 'FailedAttachVolume') hint('mount_failed', 'storage', 'strong', m, ['events:' + key.slice(7)]);\n    if (e.reason === 'Unhealthy' && /probe failed/i.test(m)) hint('probe_failing', 'app_error', 'strong', m, ['events:' + key.slice(7)]);\n    if (/FailedBinding|ProvisioningFailed/.test(e.reason || '')) {\n      hint('pvc_pending', 'storage', 'strong', m, ['events:' + key.slice(7)]);\n      if (/storageclass.*not found/i.test(m)) hint('storageclass_missing', 'storage', 'strong', m, ['events:' + key.slice(7)]);\n    }\n  }\n}\nif (added.pvc && added.pvc.phase && added.pvc.phase !== 'Bound') {\n  hint('pvc_pending', 'storage', 'strong', `PVC ${added.pvc.name} is ${added.pvc.phase}${added.pvc.storageClassName ? ', storage class ' + added.pvc.storageClassName : ''}`, ['pvc:' + added.pvc.name]);\n}\nconst dep = added.deployment;\nif (dep && dep.name) {\n  const pd = (dep.conditions || []).find((c) => c.type === 'Progressing' && c.status === 'False');\n  if (pd) hint('progress_deadline_exceeded', 'deployment', 'strong', `${pd.reason}: ${pd.message || ''}`, ['deployment:' + dep.name]);\n  if (dep.unavailable > 0) hint('replicas_unavailable', 'deployment', 'weak', `${dep.unavailable} of ${dep.replicas} replicas unavailable (${dep.updated} updated, ${dep.ready} ready)`, ['deployment:' + dep.name]);\n}\nconst rs = added.replicasets && added.replicasets.replicasets;\nif (rs && rs.length) {\n  const newest = rs[0], prev = rs[1];\n  const ref = Date.parse(incident.started_at) || Date.now();\n  const age = (ref - Date.parse(newest.created)) / 60000;\n  if (age >= -5 && age <= RECENT_ROLLOUT_MIN) {\n    const changed = prev && JSON.stringify(prev.images) !== JSON.stringify(newest.images);\n    hint('recent_rollout', 'deployment', 'strong',\n      `revision ${newest.revision} was created ${Math.max(0, Math.round(age))} min before the incident` +\n      (changed ? `; image changed from ${prev.images.join(',')} to ${newest.images.join(',')}` : ''), ['replicasets:' + incident.workload.split('/')[1]]);\n  }\n}\nconst restarts = added['prom:restarts'];\nif (restarts && restarts.series[0] && Number(restarts.series[0].value) > 0) {\n  hint('restarts_increasing', 'app_error', 'weak', `${Math.round(Number(restarts.series[0].value))} container restarts in the last 30 minutes`, ['metric:restarts']);\n}\nconst used = added['prom:memory-used'], limit = added['prom:memory-limit'];\nif (used && limit) {\n  for (const u of used.series) {\n    const l = limit.series.find((x) => x.metric.pod === u.metric.pod);\n    if (l && Number(l.value) > 0 && Number(u.value) / Number(l.value) > 0.9) {\n      hint('memory_near_limit', 'resource', 'weak', `pod ${u.metric.pod} uses ${Math.round(100 * Number(u.value) / Number(l.value))}% of its memory limit`, ['metric:memory-used', 'metric:memory-limit']);\n    }\n  }\n}\n// CPU saturation (HighCPU): a pod at or above 80% of its CPU limit is the finding; throttling and the replica count are context.\nconst cpuUsed = added['prom:cpu-used'], cpuLimit = added['prom:cpu-limit'], cpuThrottle = added['prom:cpu-throttled'];\nif (cpuUsed && cpuLimit) {\n  for (const u of cpuUsed.series) {\n    const l = cpuLimit.series.find((x) => x.metric.pod === u.metric.pod);\n    if (l && Number(l.value) > 0 && Number(u.value) / Number(l.value) >= 0.8) {\n      const t = cpuThrottle && cpuThrottle.series.find((x) => x.metric.pod === u.metric.pod);\n      hint('cpu_near_limit', 'resource', 'strong',\n        `pod ${u.metric.pod} uses ${Math.round(100 * Number(u.value) / Number(l.value))}% of its CPU limit` +\n        (t && Number.isFinite(Number(t.value)) ? `, throttled in ${Math.round(100 * Number(t.value))}% of periods` : '') +\n        (added.deployment && added.deployment.replicas !== undefined ? `; deployment has ${added.deployment.replicas} replicas` : ''),\n        ['metric:cpu-used', 'metric:cpu-limit']);\n    }\n  }\n}\nconst nodes = added.nodes && added.nodes.nodes;\nif (nodes) {\n  const notReady = nodes.filter((n) => n.ready !== 'True').map((n) => n.name);\n  if (notReady.length) hint('node_not_ready', 'scheduling', 'strong', 'nodes not Ready: ' + notReady.join(', '), ['nodes:all']);\n}\nconst nsp = added['namespace-pods'];\nif (nsp && Object.keys(nsp.unhealthy_workloads).length >= 2) {\n  hint('multiple_workloads_unhealthy', 'unknown', 'weak', 'unhealthy pods in several workloads: ' + Object.keys(nsp.unhealthy_workloads).join(', '), ['namespace_pods:' + incident.namespace]);\n}\n// Log signals: logs are untrusted text, so only a short matched line is kept and the finding is marked weak.\nconst LOG_SIGNALS = [\n  [/(is not set|missing required|required .{0,40}(not set|missing)|no such file or directory|permission denied)/i, 'log_config_signal', 'config'],\n  [/(panic:|fatal error|segmentation fault|unhandled exception)/i, 'log_crash_signal', 'app_error'],\n  [/(connection refused|no such host|i\\/o timeout|dial tcp)/i, 'log_dependency_signal', 'app_error'],\n];\nconst logSources = [];   // [ref, lines]\nfor (const key of Object.keys(added)) {\n  if (key.startsWith('logs:')) logSources.push(['logs_current:' + key.slice(5), String(added[key].text || '').split('\\n')]);\n  else if (key.startsWith('logs-previous:')) logSources.push(['logs_previous:' + key.slice(14), String(added[key].text || '').split('\\n')]);\n  else if (key === 'loki:app-logs') logSources.push(['loki_logs:app-logs', (added[key].entries || []).map((e) => e.line)]);\n}\nfor (const [ref, lines] of logSources) {\n  for (const [re, code, cat] of LOG_SIGNALS) {\n    const line = lines.slice().reverse().find((l) => re.test(l));\n    if (line) { hint(code, cat, 'weak', redactText(line).slice(0, 200), [ref]); break; }\n  }\n}\n\n// most specific first: strong before weak, then in the order found; drop exact duplicates\nconst seen = new Set();\nconst ordered = hints.filter((h) => { const k = h.code + '|' + h.detail; if (seen.has(k)) return false; seen.add(k); return true; })\n  .sort((a, b) => (a.strength === b.strength ? 0 : a.strength === 'strong' ? -1 : 1));\nconst likely = ordered.length ? ordered[0].category : 'unknown';\n\n// ------------------------------------------------------------------ finish: redact, cap size, add the hints row\nconst out = [];\nfor (const row of rows) {\n  let payload = redactDeep(row.payload);\n  const size = JSON.stringify(payload).length;\n  if (size > MAX_PAYLOAD_CHARS) payload = { ref: payload.ref, truncated: true, original_chars: size, preview: JSON.stringify(payload).slice(0, 4000) };\n  out.push({ source: row.source, kind: row.kind, payload, redacted: true });\n}\nout.push({ source: 'other', kind: 'hints', payload: redactDeep({ likely_category: likely, hints: ordered }), redacted: true });\n\nreturn [{\n  json: {\n    incident_id: incident.incident_id,\n    rows: out,\n    hints: ordered,\n    likely_category: likely,\n    partial: errors.length > 0,\n    errors,\n    event_detail: { alert_type: incident.alert_type, partial: errors.length > 0, likely_category: likely,\n                    hint_codes: ordered.map((h) => h.code), error_count: errors.length },\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        96
+      ],
+      "id": "5ce54bae-815c-4142-bbe0-fab8ae49c9cb",
+      "name": "Build evidence"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 03 diagnose, node \"Save evidence\". Three parameters (exact expression in workflows/specs/03-diagnose.md):\n-- $1 incident id, $2 JSON array of { source, kind, payload, redacted }, $3 JSON object merged into the timeline event.\n-- Inserts every row and one 'outcome' event (step 'diagnose') in a single statement.\n-- Returns one row: evidence_ids (JSON array). The evidence reference used later by the AI is \"ev_<id>\".\nWITH r AS (\n  SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(source text, kind text, payload jsonb, redacted boolean)\n),\nins AS (\n  INSERT INTO evidence (incident_id, source, kind, payload, redacted)\n  SELECT $1::bigint, source, kind, payload, coalesce(redacted, true) FROM r\n  RETURNING id, kind\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, detail)\n  SELECT $1::bigint, 'outcome', 'system', '03-diagnose',\n         jsonb_build_object('step', 'diagnose',\n                            'evidence_ids', (SELECT jsonb_agg(id ORDER BY id) FROM ins),\n                            'kinds', (SELECT jsonb_agg(kind ORDER BY id) FROM ins)) || $3::jsonb\n  WHERE EXISTS (SELECT 1 FROM ins)\n  RETURNING incident_id\n)\nSELECT coalesce((SELECT jsonb_agg(id ORDER BY id) FROM ins), '[]'::jsonb) AS evidence_ids;\n",
+        "options": {
+          "queryReplacement": "={{ [$json.incident_id, JSON.stringify($json.rows), JSON.stringify($json.event_detail)] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1792,
+        96
+      ],
+      "id": "7ab1e1bb-c701-47be-8ca2-04054875b1c4",
+      "name": "Save evidence",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $('Build evidence').first().json;\nreturn [{ json: { ok: true, data: { incident_id: b.incident_id, evidence_ids: $input.first().json.evidence_ids,\n  likely_category: b.likely_category, hint_codes: b.hints.map((h) => h.code), partial: b.partial }, error: null } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        96
+      ],
+      "id": "43619ce9-4c85-4e03-bc77-d7bb5db33605",
+      "name": "Return"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "e1f37FcqpwtmT5rD",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/e1f37FcqpwtmT5rD",
+          "cachedResultName": "17-settings"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        96
+      ],
+      "id": "cf2ed8bc-6296-46f2-ac5b-934f8387ebed",
+      "name": "Settings"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load incident": {
+      "main": [
+        [
+          {
+            "node": "Plan requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan requests": {
+      "main": [
+        [
+          {
+            "node": "Only Kubernetes",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Only metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only Kubernetes": {
+      "main": [
+        [
+          {
+            "node": "K8s requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "K8s requests": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only metrics": {
+      "main": [
+        [
+          {
+            "node": "Metrics requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Metrics requests": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Build evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build evidence": {
+      "main": [
+        [
+          {
+            "node": "Save evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save evidence": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Load incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "ddb8c6ae-18b5-4e74-b5b2-3c7ef03c34fb",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "KfGwfK5FsLFR5kuJ",
+  "tags": []
+}

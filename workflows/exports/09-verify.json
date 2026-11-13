@@ -1,0 +1,542 @@
+{
+  "name": "09-verify",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "incident_id",
+              "type": "number"
+            },
+            {
+              "name": "action_id",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        -32
+      ],
+      "id": "7451841b-04e1-42ed-b299-74a6e118dda2",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "UV0B2z1YHybFfzYI",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/UV0B2z1YHybFfzYI",
+          "cachedResultName": "13-config"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        -32
+      ],
+      "id": "159c610b-f713-4206-bbb5-5b23ff8cfb35",
+      "name": "Config"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 09 verify, node \"Load verify context\". Two parameters: incident id, action id.\n-- One row: the incident and the action that has to be verified (when it finished, what the deployment looked like\n-- before the restart, and the restart timestamp that was written to the pod template).\nSELECT i.id AS incident_id, i.cluster, i.namespace, i.workload, i.alert_type, i.status,\n       a.id AS action_id, a.action_type, a.finished_at, a.result\nFROM incidents i\nJOIN actions a ON a.incident_id = i.id AND a.id = $2\nWHERE i.id = $1;\n",
+        "options": {
+          "queryReplacement": "={{ [$('Execute Workflow Trigger').item.json.incident_id, $('Execute Workflow Trigger').item.json.action_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        672,
+        -32
+      ],
+      "id": "3b16285b-59fd-4fb6-8546-77aecf536b16",
+      "name": "Load verify context",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Init loop\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 09 verify, once before the Wait loop.\n// Input : the Postgres node \"Load verify context\" (sql/verify-load.sql) and the policy from workflow 13 config, node \"Config\".\n// Output: one item with everything the loop needs: the three request URLs, the deadline and the before-state, and (Phase 8) the action type and, for scale, the target replica count.\n//   The deadline counts from when the action finished, so a slow restart does not eat into the check window.\nconst S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)\nconst PROM = S.prometheus.url;\nconst K8S = S.cluster.api_url;\nconst NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;\nconst WINDOW_MIN = 3;    // \"no restarts in the last 3 minutes\" counts as stable\n\nconst row = $input.first().json;\nconst cfg = $('Config').first().json.data.policy;\nconst verify = cfg.verify || {};\nconst [kind, name] = String(row.workload).split('/');\nif (kind !== 'deployment' || !NAME.test(name || '') || !NAME.test(row.namespace || '')) {\n  throw new Error('cannot verify: not a valid deployment: ' + row.namespace + '/' + row.workload);\n}\nlet result = row.result;\nif (typeof result === 'string') { try { result = JSON.parse(result); } catch (e) { result = {}; } }\nresult = result || {};\n\nconst finished = Date.parse(row.finished_at) || Date.now();\nconst sel = `namespace=\"${row.namespace}\",pod=~\"${name}-.+\"`;\nconst q = (expr) => `${PROM}/api/v1/query?query=${encodeURIComponent(expr)}`;\nreturn [{\n  json: {\n    incident_id: row.incident_id,\n    action_id: row.action_id,\n    namespace: row.namespace,\n    name,\n    alert_type: row.alert_type,\n    started_at: new Date(finished).toISOString(),\n    deadline_at: new Date(finished + Number(verify.deadline_minutes || 5) * 60000).toISOString(),\n    poll_seconds: Number(verify.poll_seconds || 30),\n    restarted_at: result.restarted_at || null,\n    action_type: row.action_type || 'restart',\n    target_replicas: Number.isInteger(result.to_replicas) ? result.to_replicas : null,   // scale only\n    target_images: Array.isArray(result.target_images) ? result.target_images : null,     // rollback only\n    baseline: result.baseline || null,\n    deployment_url: `${K8S}/apis/apps/v1/namespaces/${row.namespace}/deployments/${name}`,\n    alerts_url: q(`ALERTS{alertname=~\"KR.*\",alert_type=\"${row.alert_type}\",alertstate=\"firing\",${sel}}`),\n    restarts_url: q(`sum(increase(kube_pod_container_status_restarts_total{${sel}}[${WINDOW_MIN}m]))`),\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        -32
+      ],
+      "id": "793402fb-7940-4b64-a654-7b9f0adfa166",
+      "name": "Init loop"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Init loop').item.json.poll_seconds }}"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        -32
+      ],
+      "id": "414eca45-738c-473f-b85d-e7acafca7ea8",
+      "name": "Wait",
+      "webhookId": "fc5bb4f0-fc3e-4fc4-a11b-5a55fe0efc50"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Init loop').item.json.deployment_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 8000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1344,
+        -32
+      ],
+      "id": "5bc31156-ac5d-4112-ad06-fbf155ffc34e",
+      "name": "Get deployment",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "a7pwDKDDoxCiDfZ5",
+          "name": "k8s-remediate"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Init loop').item.json.alerts_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 8000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        -32
+      ],
+      "id": "bdf54b6a-6e71-40b3-9575-7494261a6817",
+      "name": "Get alerts"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Init loop').item.json.restarts_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 8000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1792,
+        -32
+      ],
+      "id": "c267b66c-b12c-42b1-a38f-c022422a288d",
+      "name": "Get restarts"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Evaluate\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 09 verify, inside the loop. A successful API response is not recovery, so everything is checked again:\n//   restart_applied  (restart) the pod template carries the restart timestamp of this action\n//   scale_applied    (scale) spec.replicas equals the target of this action\n//   rollback_applied (rollback) the containers' images equal those of the revision rolled back to\n//   rollout_complete the controller has seen the change and every replica is on the new template\n//   pods_ready       all desired replicas are ready and available\n//   restarts_stable  no container restarted in the last few minutes (Prometheus)\n//   alert_cleared    the original alert is no longer firing (Prometheus)\n// Input : the HTTP nodes \"Get deployment\", \"Get alerts\", \"Get restarts\" and the node \"Init loop\" (deadline, baseline).\n// Output: { state: 'recovered' | 'pending' | 'failed', reason, checks }.\n//   A check that could not be read stays null, which counts as not recovered yet. At the deadline a pending\n//   state becomes failed, and the incident is escalated.\nconst init = $('Init loop').first().json;\nconst now = init.now ? Date.parse(init.now) : Date.now();\nconst dep = $('Get deployment').first().json;\nconst alerts = $('Get alerts').first().json;\nconst restarts = $('Get restarts').first().json;\n\n// The first check depends on the action: restart_applied (restart) or scale_applied (scale). An action type with no check here\n// stays null, which counts as not recovered, so an unfinished action type can never be reported as recovered by mistake.\nconst actionType = init.action_type || 'restart';\nconst appliedKey = actionType === 'scale' ? 'scale_applied' : actionType === 'rollback' ? 'rollback_applied' : 'restart_applied';\nconst checks = { [appliedKey]: null, rollout_complete: null, pods_ready: null, restarts_stable: null, alert_cleared: null };\nlet progressDeadline = false;\nlet readyNow = null;\n\nconst d = dep && dep.statusCode === 200 ? dep.body : null;\nif (d) {\n  const spec = d.spec || {}, st = d.status || {};\n  const annotations = (spec.template && spec.template.metadata && spec.template.metadata.annotations) || {};\n  const ann = annotations['kubectl.kubernetes.io/restartedAt'];\n  if (actionType === 'scale') {\n    checks.scale_applied = Number.isInteger(init.target_replicas) && spec.replicas === init.target_replicas;\n  } else if (actionType === 'rollback') {\n    const now = (((spec.template || {}).spec || {}).containers || []).map((c) => c.name + '=' + c.image);\n    checks.rollback_applied = Array.isArray(init.target_images) && JSON.stringify(now) === JSON.stringify(init.target_images);\n  } else if (actionType === 'restart') {\n    checks.restart_applied = Boolean(init.restarted_at) && Boolean(ann) && Date.parse(ann) >= Date.parse(init.restarted_at);\n  }\n  const want = spec.replicas;\n  checks.rollout_complete = (st.observedGeneration || 0) >= ((d.metadata && d.metadata.generation) || 0) && (st.updatedReplicas || 0) === want;\n  checks.pods_ready = want > 0 && (st.readyReplicas || 0) === want && (st.availableReplicas || 0) === want && !(st.unavailableReplicas > 0);\n  progressDeadline = (st.conditions || []).some((c) => c.type === 'Progressing' && c.status === 'False' && c.reason === 'ProgressDeadlineExceeded');\n  readyNow = st.readyReplicas || 0;\n}\nconst promOk = (r) => r && r.statusCode === 200 && r.body && r.body.status === 'success';\nif (promOk(restarts)) {\n  const res = (restarts.body.data && restarts.body.data.result) || [];\n  checks.restarts_stable = res.length === 0 || Number(res[0].value[1]) === 0;\n}\nif (promOk(alerts)) {\n  checks.alert_cleared = ((alerts.body.data && alerts.body.data.result) || []).length === 0;\n}\n\nconst recovered = Object.values(checks).every((v) => v === true);\nlet state = 'pending', reason = 'waiting for recovery';\nif (recovered) {\n  state = 'recovered'; reason = 'all checks passed';\n} else if (progressDeadline) {\n  state = 'failed'; reason = 'progress_deadline_exceeded';\n} else if (now >= Date.parse(init.deadline_at)) {\n  state = 'failed';\n  const base = init.baseline && init.baseline.ready;\n  reason = (d && typeof base === 'number' && readyNow !== null && readyNow < base) ? 'worse_than_before' : 'deadline_exceeded';\n}\nconst started = Date.parse(init.started_at);\nreturn [{ json: { state, reason, checks, elapsed_seconds: Math.round((now - started) / 1000) } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        -32
+      ],
+      "id": "93559f80-7257-4c09-94b2-c84483d5605e",
+      "name": "Evaluate"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.state }}",
+                    "rightValue": "recovered ",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "29ea6f16-8b53-454e-8fbc-9f97bfd0cc0c"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "recovered"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "1f753553-4609-45d7-a1e1-8d3b9feaa710",
+                    "leftValue": "={{ $json.state }}",
+                    "rightValue": "failed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "failed"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "83eeedd0-1399-411f-9406-19e7dfbde771",
+                    "leftValue": "={{ $json.state }}",
+                    "rightValue": "pending",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        2240,
+        -48
+      ],
+      "id": "fac6d5f8-72c9-47aa-aba4-f50fe0093b20",
+      "name": "Outcome?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 09 verify, nodes \"Resolve incident\" and \"Escalate incident\". Three parameters: incident id,\n-- outcome ('resolved' or 'escalated'), detail as a JSON string (checks, reason, duration).\n-- Only an incident that is 'verifying' is closed; a second call changes nothing.\n-- Returns one row: incident_id, status. No row when the incident was not verifying.\nWITH cur AS (\n  SELECT id, status FROM incidents WHERE id = $1 AND status = 'verifying' FOR UPDATE\n),\nupd AS (\n  UPDATE incidents i\n  SET status = $2,\n      resolved_at = CASE WHEN $2 = 'resolved' THEN now() ELSE i.resolved_at END\n  FROM cur WHERE i.id = cur.id\n  RETURNING i.id, i.status\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT upd.id, 'outcome', 'system', '09-verify', 'verifying', upd.status,\n         jsonb_build_object('step', 'verify') || $3::jsonb\n  FROM upd\n  RETURNING incident_id\n)\nSELECT id AS incident_id, status FROM upd;\n",
+        "options": {
+          "queryReplacement": "={{ [$('Init loop').item.json.incident_id, 'resolved', JSON.stringify($json)] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2464,
+        -128
+      ],
+      "id": "ef8764ac-8805-4440-975b-ed583e72b133",
+      "name": "Resolve incident",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 09 verify, nodes \"Resolve incident\" and \"Escalate incident\". Three parameters: incident id,\n-- outcome ('resolved' or 'escalated'), detail as a JSON string (checks, reason, duration).\n-- Only an incident that is 'verifying' is closed; a second call changes nothing.\n-- Returns one row: incident_id, status. No row when the incident was not verifying.\nWITH cur AS (\n  SELECT id, status FROM incidents WHERE id = $1 AND status = 'verifying' FOR UPDATE\n),\nupd AS (\n  UPDATE incidents i\n  SET status = $2,\n      resolved_at = CASE WHEN $2 = 'resolved' THEN now() ELSE i.resolved_at END\n  FROM cur WHERE i.id = cur.id\n  RETURNING i.id, i.status\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT upd.id, 'outcome', 'system', '09-verify', 'verifying', upd.status,\n         jsonb_build_object('step', 'verify') || $3::jsonb\n  FROM upd\n  RETURNING incident_id\n)\nSELECT id AS incident_id, status FROM upd;\n",
+        "options": {
+          "queryReplacement": "={{ [$('Init loop').item.json.incident_id, 'escalated', JSON.stringify($json)] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2464,
+        64
+      ],
+      "id": "bc9e9256-d8be-42b9-84c5-8bbaa1b4029b",
+      "name": "Escalate incident",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { ok: true, data: { incident_id: $('Init loop').first().json.incident_id, outcome: $('Evaluate').first().json.state }, error: null } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2688,
+        -32
+      ],
+      "id": "14a7e78f-733a-499f-b412-243832e15d36",
+      "name": "Return"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "e1f37FcqpwtmT5rD",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/e1f37FcqpwtmT5rD",
+          "cachedResultName": "17-settings"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        448,
+        -32
+      ],
+      "id": "044414e0-95f6-4b46-8a84-26a4d4b1c710",
+      "name": "Settings"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load verify context": {
+      "main": [
+        [
+          {
+            "node": "Init loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init loop": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Get deployment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get deployment": {
+      "main": [
+        [
+          {
+            "node": "Get alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get alerts": {
+      "main": [
+        [
+          {
+            "node": "Get restarts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get restarts": {
+      "main": [
+        [
+          {
+            "node": "Evaluate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate": {
+      "main": [
+        [
+          {
+            "node": "Outcome?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome?": {
+      "main": [
+        [
+          {
+            "node": "Resolve incident",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Escalate incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve incident": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate incident": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Load verify context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "e9914d80-19d3-43dc-a07a-4b4adf9a791f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "2PcCCazAoVnWmTaI",
+  "tags": []
+}

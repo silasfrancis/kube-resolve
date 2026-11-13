@@ -1,0 +1,688 @@
+{
+  "name": "01-ingest",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "alertmanager",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        -96
+      ],
+      "id": "b997533d-46b3-454c-88be-69f8e9c3ce37",
+      "name": "Alertmanager webhook",
+      "webhookId": "2f783c8a-52e9-40c1-ac08-b276ef7aac7e",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GiJkaSdtMeSjwLaD",
+          "name": "alertmanager_webhook_token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Validate and split\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Input : the Webhook node item (json.body is the Alertmanager v4 payload), read by node name because the node Settings sits in between.\n// Shared values (cluster name) come from workflow 17 settings, node \"Settings\".\n// Output: one item per alert, with what the later nodes need. Throws on a malformed payload\n//         (the Error Workflow from Phase 7 will report it; Alertmanager already got its 200).\nconst S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)\nconst CLUSTER = S.cluster.name;\n\nconst payload = $('Alertmanager webhook').first().json.body;\nif (!payload || typeof payload !== 'object') throw new Error('payload is not a JSON object');\nif (String(payload.version) !== '4') throw new Error('unsupported Alertmanager payload version: ' + payload.version);\nif (!Array.isArray(payload.alerts) || payload.alerts.length === 0) throw new Error('payload has no alerts');\n\nconst SEVERITIES = ['critical', 'warning', 'info'];\n// Names end up in Kubernetes API URLs, so only accept Kubernetes-style names.\nconst NAME = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/;\nconst checkName = (i, what, v) => { if (!NAME.test(v || '')) throw new Error(`alert ${i}: bad ${what} name: ${v}`); };\nconst out = [];\n\nfor (const [i, alert] of payload.alerts.entries()) {\n  if (!['firing', 'resolved'].includes(alert.status)) throw new Error(`alert ${i}: bad status ${alert.status}`);\n  if (!alert.labels || typeof alert.labels !== 'object') throw new Error(`alert ${i}: labels missing`);\n  if (typeof alert.startsAt !== 'string') throw new Error(`alert ${i}: startsAt missing`);\n  const l = alert.labels;\n  if (l.kube_resolve !== 'true') continue;               // not ours; the route already filters, this is a second guard\n\n  const alertType = l.alert_type || l.alertname;\n  if (!alertType) throw new Error(`alert ${i}: no alert_type or alertname label`);\n\n  const base = {\n    status: alert.status,\n    alert_type: alertType,\n    severity: SEVERITIES.includes(l.severity) ? l.severity : 'warning',\n    cluster: l.cluster || CLUSTER,\n    source: 'alertmanager',\n    group_key: null,\n    summary: (alert.annotations && alert.annotations.summary) || alertType,\n    starts_at: alert.startsAt,\n    ends_at: alert.endsAt || null,\n    generator_url: alert.generatorURL || null,\n    labels: l,\n    am_fingerprint: alert.fingerprint || null,\n  };\n\n  for (const k of ['namespace', 'pod', 'deployment', 'persistentvolumeclaim', 'node']) {\n    if (l[k] !== undefined) checkName(i, k, l[k]);\n  }\n\n  if (l.node) {                                         // node alerts are cluster-scoped\n    out.push({ ...base, namespace: '_cluster', target_kind: 'node', pod: null, container: null,\n               workload: 'node/' + l.node, workload_resolved: true, needs_owner: false, group_key: l.node });\n  } else if (!l.namespace) {\n    throw new Error(`alert ${i}: no namespace label`);\n  } else if (l.deployment) {\n    out.push({ ...base, namespace: l.namespace, target_kind: 'deployment', pod: null, container: null,\n               workload: 'deployment/' + l.deployment, workload_resolved: true, needs_owner: false });\n  } else if (l.persistentvolumeclaim) {\n    out.push({ ...base, namespace: l.namespace, target_kind: 'pvc', pod: null, container: null,\n               workload: 'pvc/' + l.persistentvolumeclaim, workload_resolved: true, needs_owner: false });\n  } else if (l.pod) {                                   // owner (workload) is looked up next\n    out.push({ ...base, namespace: l.namespace, target_kind: 'pod', pod: l.pod, container: l.container || null,\n               workload: null, workload_resolved: false, needs_owner: true });\n  } else {\n    throw new Error(`alert ${i}: cannot tell what it is about (no node, deployment, pvc or pod label)`);\n  }\n}\n\nreturn out.map((json) => ({ json }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        -96
+      ],
+      "id": "785da614-8695-4963-90ea-d6cecb94945e",
+      "name": "Validate and split"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "df3acdad-97c0-450c-913a-445791ffe79e",
+              "leftValue": "={{ $json.needs_owner }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        -96
+      ],
+      "id": "85d19eb9-5d13-47f1-99a0-45a6560792ee",
+      "name": "Has pod?"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Settings').first().json.data.cluster.api_url }}/api/v1/namespaces/{{ $json.namespace }}/pods/{{ $json.pod }}; GET ReplicaSet URL: {{ $('Settings').first().json.data.k8s.api_url }}/apis/apps/v1/namespaces/{{ $json.namespace }}/replicasets/{{ $json.rs_name }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 5000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        -160
+      ],
+      "id": "136fedd2-4c63-407d-8fe7-4e17635ba8e8",
+      "name": "GET pod",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "kB7GQ6890bcdb0nu",
+          "name": "k8s-diagnose"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Code node \"Owner step 1\"  |  Mode: Run Once for Each Item  |  Language: JavaScript\n// Sits after the HTTP Request \"GET pod\" (Options: Never Error ON, Include Response Headers and Status ON;\n// Settings: On Error = Continue (regular output)).\n// Reads the alert from \"Validate and split\" and the pod response from the previous node.\n// Output: the alert plus workload, needs_rs and rs_name.\nconst base = $('Validate and split').item.json;\nconst resp = $input.item.json;\n\n// Fallback when the pod no longer exists (deleted, replaced, or already restarted by us).\nfunction guessFromPodName(pod) {\n  let m = pod.match(/^(.+)-[a-z0-9]{8,10}-[a-z0-9]{5}$/);   // <deployment>-<replicaset hash>-<pod suffix>\n  if (m) return 'deployment/' + m[1];\n  m = pod.match(/^(.+)-\\d+$/);                                // <statefulset>-<ordinal>\n  if (m) return 'statefulset/' + m[1];\n  return 'pod/' + pod;\n}\n\nif (resp.statusCode === 200 && resp.body && resp.body.metadata) {\n  const owners = resp.body.metadata.ownerReferences || [];\n  const owner = owners.find((o) => o.controller) || owners[0];\n  if (!owner) {\n    return { json: { ...base, workload: 'pod/' + base.pod, workload_resolved: true, needs_rs: false, rs_name: null } };\n  }\n  if (owner.kind === 'ReplicaSet') {\n    return { json: { ...base, workload: null, workload_resolved: false, needs_rs: true, rs_name: owner.name } };\n  }\n  return { json: { ...base, workload: owner.kind.toLowerCase() + '/' + owner.name, workload_resolved: true,\n                   needs_rs: false, rs_name: null } };\n}\n\n// 404, timeout or any failure: guess from the name and say so (it is recorded with the incident)\nreturn { json: { ...base, workload: guessFromPodName(base.pod), workload_resolved: false, needs_rs: false, rs_name: null } };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        -160
+      ],
+      "id": "a23e5bc5-c370-4cb7-9b0c-4394d5a864a5",
+      "name": "Owner step 1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "6296fdbc-af3b-4418-9067-62b9c23028ee",
+              "leftValue": "={{ $json.needs_rs }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1344,
+        -160
+      ],
+      "id": "f74d445e-c566-40d4-9c2e-6733bcda1777",
+      "name": "Needs ReplicaSet?"
+    },
+    {
+      "parameters": {
+        "url": "=https://kube-resolve-control-plane:6443/apis/apps/v1/namespaces/{{ $json.namespace }}/replicasets/{{ $json.rs_name }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 5000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        -240
+      ],
+      "id": "43600365-82d4-47a7-939e-5bcca1174ed6",
+      "name": "GET ReplicaSet",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "kB7GQ6890bcdb0nu",
+          "name": "k8s-diagnose"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Code node \"Owner step 2\"  |  Mode: Run Once for Each Item  |  Language: JavaScript\n// Sits after the HTTP Request \"GET ReplicaSet\" (same options as \"GET pod\").\n// Output: the same item with workload filled in.\nconst base = $('Owner step 1').item.json;\nconst resp = $input.item.json;\n\nif (resp.statusCode === 200 && resp.body && resp.body.metadata) {\n  const owners = resp.body.metadata.ownerReferences || [];\n  const owner = owners.find((o) => o.controller) || owners[0];\n  if (owner && owner.kind === 'Deployment') {\n    return { json: { ...base, workload: 'deployment/' + owner.name, workload_resolved: true } };\n  }\n  return { json: { ...base, workload: 'replicaset/' + base.rs_name, workload_resolved: true } };\n}\n\n// ReplicaSet gone: strip the trailing hash from its name\nconst m = base.rs_name.match(/^(.+)-[a-z0-9]{8,10}$/);\nreturn { json: { ...base, workload: m ? 'deployment/' + m[1] : 'replicaset/' + base.rs_name, workload_resolved: false } };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        -240
+      ],
+      "id": "de69f975-2625-4ca3-9cc4-4bbdbcca4dd4",
+      "name": "Owner step 2"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2016,
+        -112
+      ],
+      "id": "93ff20dc-12c4-47a1-ac04-cedf4be6faa4",
+      "name": "Merge alerts"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Build record\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Input : every alert after owner resolution (merged).\n// Output: ONE item per fingerprint input. Several pods of one workload become one record with a pods list;\n//         if any alert for that workload is still firing the record is 'firing', so a pod that cleared\n//         while another one still fails never resolves the incident.\n// The Crypto node after this one hashes fingerprint_input (SHA256, hex) into \"fingerprint\".\nconst REOPEN_WINDOW_MINUTES = $('Settings').first().json.data.incident.reopen_window_minutes;   // workflow 17 settings\nconst RANK = { critical: 3, warning: 2, info: 1 };\n\nconst groups = new Map();\nfor (const { json: a } of $input.all()) {\n  const key = [a.cluster, a.namespace, a.workload, a.alert_type].join('|');\n  if (!groups.has(key)) groups.set(key, []);\n  groups.get(key).push(a);\n}\n\nconst out = [];\nfor (const [key, alerts] of groups) {\n  const firing = alerts.filter((a) => a.status === 'firing');\n  const lead = (firing.length ? firing : alerts)[0];\n  const severity = alerts.map((a) => a.severity).sort((x, y) => RANK[y] - RANK[x])[0];\n  out.push({\n    json: {\n      fingerprint_input: key,\n      status: firing.length ? 'firing' : 'resolved',\n      cluster: lead.cluster,\n      namespace: lead.namespace,\n      workload: lead.workload,\n      alert_type: lead.alert_type,\n      severity,\n      source: lead.source,\n      group_key: lead.group_key,\n      summary: lead.summary,\n      starts_at: lead.starts_at,\n      pods: [...new Set(alerts.map((a) => a.pod).filter(Boolean))],\n      labels: lead.labels,\n      workload_resolved: alerts.every((a) => a.workload_resolved),\n      reopen_window_minutes: REOPEN_WINDOW_MINUTES,\n    },\n  });\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        -96
+      ],
+      "id": "ddb9d484-b08d-4e0b-bd84-d6a829f330c1",
+      "name": "Build record"
+    },
+    {
+      "parameters": {
+        "value": "={{ $json.fingerprint_input }}",
+        "dataPropertyName": "fingerprint"
+      },
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        -96
+      ],
+      "id": "fc6fbd5e-de1d-4479-bf21-454cd1dcb12f",
+      "name": "Fingerprint"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "70c75260-6e7e-44b1-918a-2c872d0180ce",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "firing",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2688,
+        -96
+      ],
+      "id": "db181983-b19c-40be-929f-e681fc30dd19",
+      "name": "Firing?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 01 ingest, firing path. One Postgres node (\"Execute Query\"), one parameter:\n--   $1 = the record built by \"Build record\", as one JSON string.\n--   Query Parameters (use the array form so commas in the JSON are not split):  {{ [JSON.stringify($json)] }}\n-- Returns one row: incident_id, outcome ('created' | 'reopened' | 'duplicate').\n-- incident_id is NULL only when two executions race to create the same incident and the other one won;\n-- treat that as 'duplicate' (the winner starts the orchestrator).\nWITH a AS (\n  SELECT $1::jsonb AS j\n),\nexisting AS (                      -- an open incident for this fingerprint = duplicate alert\n  SELECT i.id, i.status\n  FROM incidents i, a\n  WHERE i.fingerprint = a.j->>'fingerprint' AND i.status <> 'resolved'\n),\nreopened AS (                      -- recurrence inside the reopen window = reopen, not a new incident\n  UPDATE incidents i\n  SET status = 'new', resolved_at = NULL, reopen_count = i.reopen_count + 1\n  FROM a\n  WHERE NOT EXISTS (SELECT 1 FROM existing)\n    AND i.id = (\n      SELECT r.id FROM incidents r\n      WHERE r.fingerprint = a.j->>'fingerprint'\n        AND r.status = 'resolved'\n        AND r.resolved_at > now() - make_interval(mins => (a.j->>'reopen_window_minutes')::int)\n      ORDER BY r.resolved_at DESC\n      LIMIT 1\n    )\n  RETURNING i.id\n),\ncreated AS (\n  INSERT INTO incidents (fingerprint, severity, source, cluster, namespace, workload, alert_type, group_key, started_at)\n  SELECT a.j->>'fingerprint', a.j->>'severity', a.j->>'source', a.j->>'cluster', a.j->>'namespace',\n         a.j->>'workload', a.j->>'alert_type', a.j->>'group_key',\n         coalesce((a.j->>'starts_at')::timestamptz, now())\n  FROM a\n  WHERE NOT EXISTS (SELECT 1 FROM existing) AND NOT EXISTS (SELECT 1 FROM reopened)\n  ON CONFLICT (fingerprint) WHERE status <> 'resolved' DO NOTHING\n  RETURNING id\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT e.id, 'alert_update', 'system', '01-ingest', e.status, e.status,\n         jsonb_build_object('alert_status', 'firing', 'pods', a.j->'pods', 'summary', a.j->>'summary')\n  FROM existing e, a\n  UNION ALL\n  SELECT r.id, 'state_change', 'system', '01-ingest', 'resolved', 'new',\n         jsonb_build_object('reason', 'recurrence inside reopen window', 'pods', a.j->'pods', 'summary', a.j->>'summary')\n  FROM reopened r, a\n  UNION ALL\n  SELECT c.id, 'state_change', 'system', '01-ingest', NULL, 'new',\n         jsonb_build_object('reason', 'alert received', 'pods', a.j->'pods', 'summary', a.j->>'summary',\n                            'labels', a.j->'labels', 'workload_resolved', a.j->'workload_resolved')\n  FROM created c, a\n  RETURNING incident_id\n)\nSELECT\n  coalesce((SELECT id FROM reopened), (SELECT id FROM created), (SELECT id FROM existing)) AS incident_id,\n  CASE WHEN EXISTS (SELECT 1 FROM reopened) THEN 'reopened'\n       WHEN EXISTS (SELECT 1 FROM created)  THEN 'created'\n       ELSE 'duplicate' END AS outcome;\n",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2912,
+        -192
+      ],
+      "id": "d9f822b7-3d37-457a-9868-ed22aafca06f",
+      "name": "Upsert incident",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "7bb733d8-8a6d-44cb-8b8e-5b4b82279fa4",
+              "leftValue": "={{ ['created','reopened'].includes($json.outcome) && !!$json.incident_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3360,
+        -192
+      ],
+      "id": "02f8638d-4dc3-4a8a-b551-9a1d2d327bef",
+      "name": "Needs orchestration?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "rElw0kvPloR42nPr",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/rElw0kvPloR42nPr",
+          "cachedResultName": "02-orchestrator"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($json.incident_id) }}"
+          },
+          "matchingColumns": [
+            "incident_id "
+          ],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        3584,
+        -192
+      ],
+      "id": "8c50f101-2138-4349-a1b2-2da73bdc411a",
+      "name": "Start orchestrator"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 01 ingest, resolved path (every alert for this fingerprint in the payload is resolved).\n--   $1 = the record built by \"Build record\" (JSON string).\n-- Returns one row: incident_id (NULL if nothing was open), outcome ('resolved' | 'alert_update' | 'ignored').\n--   * new / investigating / analyzed / awaiting_approval / escalated -> resolved (the alert cleared on its own,\n--     or a human fixed it). A pending approval is closed as expired.\n--   * remediating / verifying -> only logged; 09 verify decides, because it must confirm recovery itself.\nWITH a AS (\n  SELECT $1::jsonb AS j\n),\ntarget AS (\n  SELECT i.id, i.status\n  FROM incidents i, a\n  WHERE i.fingerprint = a.j->>'fingerprint' AND i.status <> 'resolved'\n  FOR UPDATE OF i\n),\nclosing AS (\n  UPDATE incidents i\n  SET status = 'resolved', resolved_at = now()\n  FROM target t\n  WHERE i.id = t.id\n    AND t.status IN ('new', 'investigating', 'analyzed', 'awaiting_approval', 'escalated')\n  RETURNING i.id, t.status AS old_status\n),\napprovals_closed AS (\n  UPDATE approvals ap\n  SET status = 'expired', decided_at = now(), decision_note = 'alert cleared before a decision'\n  FROM closing c\n  WHERE ap.incident_id = c.id AND ap.status = 'pending'\n  RETURNING ap.id\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT c.id, 'state_change', 'system', '01-ingest', c.old_status, 'resolved',\n         jsonb_build_object('reason', 'alert cleared', 'pods', a.j->'pods')\n  FROM closing c, a\n  UNION ALL\n  SELECT t.id, 'alert_update', 'system', '01-ingest', t.status, t.status,\n         jsonb_build_object('alert_status', 'resolved', 'note', 'left to 09 verify', 'pods', a.j->'pods')\n  FROM target t, a\n  WHERE t.status IN ('remediating', 'verifying')\n  RETURNING incident_id\n)\nSELECT\n  (SELECT id FROM target LIMIT 1) AS incident_id,\n  CASE WHEN EXISTS (SELECT 1 FROM closing) THEN 'resolved'\n       WHEN EXISTS (SELECT 1 FROM target)  THEN 'alert_update'\n       ELSE 'ignored' END AS outcome;\n",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2912,
+        0
+      ],
+      "id": "13ca9ddd-945b-47b9-bf64-5b429fb25705",
+      "name": "Resolve incident",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3136,
+        -192
+      ],
+      "id": "5a38c188-5998-4934-8570-8eca04263959",
+      "name": "Respond OK"
+    },
+    {
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3168,
+        16
+      ],
+      "id": "6394c9b2-b17a-4bc2-bf9d-5b0bf443000b",
+      "name": "Respond OK (resolved)"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "e1f37FcqpwtmT5rD",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/e1f37FcqpwtmT5rD",
+          "cachedResultName": "17-settings"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        -96
+      ],
+      "id": "a5dcb707-e44e-4c36-ab80-446a6fc90ad9",
+      "name": "Settings"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Alertmanager webhook": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and split": {
+      "main": [
+        [
+          {
+            "node": "Has pod?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has pod?": {
+      "main": [
+        [
+          {
+            "node": "GET pod",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge alerts",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "GET pod": {
+      "main": [
+        [
+          {
+            "node": "Owner step 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Owner step 1": {
+      "main": [
+        [
+          {
+            "node": "Needs ReplicaSet?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs ReplicaSet?": {
+      "main": [
+        [
+          {
+            "node": "GET ReplicaSet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge alerts",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "GET ReplicaSet": {
+      "main": [
+        [
+          {
+            "node": "Owner step 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Owner step 2": {
+      "main": [
+        [
+          {
+            "node": "Merge alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge alerts": {
+      "main": [
+        [
+          {
+            "node": "Build record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build record": {
+      "main": [
+        [
+          {
+            "node": "Fingerprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fingerprint": {
+      "main": [
+        [
+          {
+            "node": "Firing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Firing?": {
+      "main": [
+        [
+          {
+            "node": "Upsert incident",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resolve incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert incident": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs orchestration?": {
+      "main": [
+        [
+          {
+            "node": "Start orchestrator",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Respond OK": {
+      "main": [
+        [
+          {
+            "node": "Needs orchestration?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve incident": {
+      "main": [
+        [
+          {
+            "node": "Respond OK (resolved)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Validate and split",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "0c692d59-5ecc-422f-a20e-3995583e3992",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "biVkl4lJ1uVAWtqb",
+  "tags": []
+}

@@ -1,0 +1,130 @@
+{
+  "name": "14-slack-verify",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "raw_body"
+            },
+            {
+              "name": "timestamp"
+            },
+            {
+              "name": "signature"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a723c273-6cd8-432e-b963-ff94ee26dde0",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Prepare\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 14 slack-verify. Step 1 of 2: build the string Slack signed and check what can be checked without the secret.\n// Input : the Execute Workflow Trigger: raw_body (the body exactly as Slack sent it), timestamp (X-Slack-Request-Timestamp),\n//         signature (X-Slack-Signature); an optional `now` ISO string makes it testable.\n// Output: one item { ok, error, base, signature }. The Crypto node after this one (Action Hmac, its credential holds the\n//         Slack signing secret) computes HMAC SHA256 (hex) of `base`; node \"Compare\" decides. When something is wrong the\n//         item carries the placeholder base 'x' so the Crypto node still runs and \"Compare\" returns the error.\n// Rules (Slack's documented scheme): base string is `v0:<timestamp>:<raw body>`; the timestamp must be within 5 minutes of\n// now (a captured request cannot be replayed later); the signature must look like `v0=` plus 64 hex characters.\nconst MAX_AGE_SECONDS = 300;\nconst trig = $('Execute Workflow Trigger').first().json;\nconst now = trig.now ? Date.parse(trig.now) : Date.now();\n\nconst body = typeof trig.raw_body === 'string' ? trig.raw_body : '';\nconst ts = String(trig.timestamp ?? '').trim();\nconst sig = String(trig.signature ?? '').trim();\n\nlet error = null;\nif (!body) error = 'empty_body';\nelse if (!/^\\d{9,12}$/.test(ts)) error = 'bad_timestamp';\nelse if (Math.abs(now / 1000 - Number(ts)) > MAX_AGE_SECONDS) error = 'stale_timestamp';\nelse if (!/^v0=[0-9a-f]{64}$/.test(sig)) error = 'bad_signature_format';\n\nreturn [{\n  json: {\n    ok: error === null,\n    error,\n    base: error === null ? `v0:${ts}:${body}` : 'x',\n    signature: sig,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "dc5efddf-db03-4240-b53b-c60fef96e976",
+      "name": "Prepare"
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.base }}",
+        "dataPropertyName": "computed"
+      },
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "e062b2a4-7107-42d5-92c7-c44a1a835514",
+      "name": "HMAC",
+      "credentials": {
+        "crypto": {
+          "id": "WUBVKOsNHvZUroSx",
+          "name": "slack-signing-secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Compare\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Workflow 14 slack-verify. Step 2 of 2: compare the signature Slack sent with the one the Crypto node computed.\n// Input : the Crypto node (property `computed` = hex HMAC SHA256) and the node \"Prepare\" (ok, error, signature).\n// Output: the workflow envelope { ok, data, error }. error is one of empty_body, bad_timestamp,\n//         stale_timestamp, bad_signature_format (from Prepare) or bad_signature.\n// The comparison looks at every character whatever the first difference is (no early exit), so its duration does not\n// tell an attacker how much of a guessed signature was right.\nconst prep = $('Prepare').first().json;\nif (!prep.ok) return [{ json: { ok: false, data: null, error: prep.error } }];\n\nconst computed = String($input.first().json.computed ?? '').toLowerCase();\nconst expected = 'v0=' + computed;\nconst given = String(prep.signature);\n\nlet diff = expected.length ^ given.length;\nconst n = Math.max(expected.length, given.length);\nfor (let k = 0; k < n; k++) diff |= (expected.charCodeAt(k) || 0) ^ (given.charCodeAt(k) || 0);\n\nconst same = diff === 0 && computed.length === 64;\nreturn [{ json: { ok: same, data: null, error: same ? null : 'bad_signature' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "406c3a11-2f6d-4d86-b9e4-8022f0af522d",
+      "name": "Compare"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare": {
+      "main": [
+        [
+          {
+            "node": "HMAC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HMAC": {
+      "main": [
+        [
+          {
+            "node": "Compare",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "a65f6f7e-43ab-4754-87c9-024cf5d0443a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "sKAJq1NTU9aNTyTV",
+  "tags": []
+}

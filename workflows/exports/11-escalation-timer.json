@@ -1,0 +1,277 @@
+{
+  "name": "11-escalation-timer",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        80
+      ],
+      "id": "a60bf738-faad-4c6e-af04-9594212d6aee",
+      "name": "Every minute"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "UV0B2z1YHybFfzYI",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/UV0B2z1YHybFfzYI",
+          "cachedResultName": "13-config"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        80
+      ],
+      "id": "e18a81ac-78d8-4296-ad83-01c3bdfcade2",
+      "name": "Config"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 11 escalation-timer, node \"Expire approvals\". No parameters.\n-- Every pending approval whose expiry has passed becomes 'expired', and its incident (still awaiting_approval) is\n-- escalated: nobody decided, so a human has to look. Two runs overlapping change nothing twice.\n-- Returns one row per expired approval: approval_id, incident_id, escalated (false when the incident had moved on).\nWITH due AS (\n  UPDATE approvals\n  SET status = 'expired', decided_at = now(), decision_note = 'expired without a decision'\n  WHERE status = 'pending' AND expires_at <= now()\n  RETURNING id, incident_id\n),\ninc AS (\n  UPDATE incidents i SET status = 'escalated'\n  FROM due\n  WHERE i.id = due.incident_id AND i.status = 'awaiting_approval'\n  RETURNING i.id\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT due.incident_id, 'state_change', 'system', '11-escalation-timer', 'awaiting_approval', 'escalated',\n         jsonb_build_object('reason', 'approval expired without a decision', 'approval_id', due.id)\n  FROM due JOIN inc ON inc.id = due.incident_id\n  RETURNING incident_id\n)\nSELECT due.id AS approval_id, due.incident_id, (inc.id IS NOT NULL) AS escalated\nFROM due LEFT JOIN inc ON inc.id = due.incident_id;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        0
+      ],
+      "id": "1dac9fa1-dd67-4d5c-ba60-6d696ce171fd",
+      "name": "Expire approvals",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "fspf2KRwjScdW8k5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/fspf2KRwjScdW8k5",
+          "cachedResultName": "06-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($json.incident_id) }}",
+            "message_type": "update"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "message_type",
+              "displayName": "message_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        672,
+        0
+      ],
+      "id": "68ba7570-9ddd-4cff-ad85-1f395e5c43cb",
+      "name": "Notify expired"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 11 escalation-timer, node \"Escalate stale incidents\". One parameter: minutes without a state change.\n-- An incident that is new, investigating, remediating or verifying and has not been touched for that long was left\n-- behind (n8n restarted, a workflow died, an execution was killed). It becomes 'escalated' so a human looks at it.\n-- 'analyzed' and 'awaiting_approval' are resting states with their own timers and are not touched here.\n-- incidents.updated_at moves on every status change; duplicate alerts only add timeline events, so a firing alert\n-- does not keep a stuck incident alive. A pending approval of an escalated incident cannot exist in these states.\n-- Returns one row per escalated incident: incident_id, from_status.\nWITH stale AS (\n  SELECT id, status FROM incidents\n  WHERE status IN ('new', 'investigating', 'remediating', 'verifying')\n    AND updated_at < now() - make_interval(mins => $1::int)\n  FOR UPDATE SKIP LOCKED\n),\nupd AS (\n  UPDATE incidents i SET status = 'escalated'\n  FROM stale WHERE i.id = stale.id AND i.status = stale.status\n  RETURNING i.id\n),\nev AS (\n  INSERT INTO incident_events (incident_id, event_type, actor_type, actor, from_status, to_status, detail)\n  SELECT stale.id, 'state_change', 'system', '11-escalation-timer', stale.status, 'escalated',\n         jsonb_build_object('reason', 'no progress for ' || $1::text || ' minutes in ' || stale.status)\n  FROM stale JOIN upd ON upd.id = stale.id\n  RETURNING incident_id\n)\nSELECT stale.id AS incident_id, stale.status AS from_status FROM stale JOIN upd ON upd.id = stale.id;",
+        "options": {
+          "queryReplacement": "={{ [$('Config').item.json.data.policy.escalation.stale_minutes] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        896,
+        80
+      ],
+      "id": "0861be5d-0dce-47ca-a0c2-90392f2a3d79",
+      "name": "Escalate stale incidents",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "fspf2KRwjScdW8k5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/fspf2KRwjScdW8k5",
+          "cachedResultName": "06-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "incident_id": "={{ Number($json.incident_id) }}",
+            "message_type": "update"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "message_type",
+              "displayName": "message_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1120,
+        80
+      ],
+      "id": "31b76638-dd5a-4dcf-bc42-d00101dce43b",
+      "name": "Notify stale"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Expire approvals",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Escalate stale incidents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expire approvals": {
+      "main": [
+        [
+          {
+            "node": "Notify expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify expired": {
+      "main": [
+        [
+          {
+            "node": "Escalate stale incidents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate stale incidents": {
+      "main": [
+        [
+          {
+            "node": "Notify stale",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "8a5147d5-0141-4f6e-afec-06fa8dd9c7e3",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "2kSALusL8m5gOM4I",
+  "tags": []
+}
