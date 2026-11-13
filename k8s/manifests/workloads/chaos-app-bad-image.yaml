@@ -1,0 +1,70 @@
+# Bad image scenario. The tag does not exist anywhere, so the kubelet cannot pull it: the pod goes ErrImagePull, then
+# ImagePullBackOff, and the alert KRImagePullBackOff fires after 2 minutes. No container ever runs, so there is no Service
+# and k6 is not involved. The policy proposes `rollback` for ImagePullBackOff, but a new Deployment has no earlier revision to
+# go back to, so the rollback guard refuses it: that is the refusal and escalation path. (A rollback that works needs a
+# healthy Deployment that is then moved to a bad image: the bad-rollout scenario on chaos-app.)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chaos-app-bad-image
+  namespace: workloads
+  labels:
+    app.kubernetes.io/name: chaos-app-bad-image
+    app.kubernetes.io/part-of: kube-resolve
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 60      # a bad rollout is reported as failed after 1 minute
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: chaos-app-bad-image
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: chaos-app-bad-image
+        app.kubernetes.io/part-of: kube-resolve
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: chaos-app
+          image: kube-resolve/chaos-app:9.9.9-does-not-exist
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: ERROR_RATE
+              value: "0"
+            - name: SLOW_MS
+              value: "1000"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 64Mi          # small on purpose, so /leak ends in OOMKilled quickly
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

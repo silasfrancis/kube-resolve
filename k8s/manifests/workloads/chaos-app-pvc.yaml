@@ -1,6 +1,7 @@
-# Variant with a PersistentVolumeClaim. Used for the bound-PVC and Pending-PVC scenarios.
-# It is NOT a reliable way to test a full disk: on kind the PVC is only a directory on the
-# node's filesystem, so the requested size is not enforced (see chaos-app-fulldisk.yaml).
+# Pending-PVC scenario. The claim names a StorageClass that does not exist, so it can never bind and stays Pending:
+# KRPVCPending fires after 5 minutes. The Deployment mounts it, so its pod stays Pending too and KRPodPending (5 minutes)
+# is likely to fire as well, which would give two incidents for one cause. The events of the claim say the class is not found.
+# (It is NOT a way to test a full disk: see chaos-app-fulldisk.yaml.)
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -9,14 +10,11 @@ metadata:
   labels:
     app.kubernetes.io/part-of: kube-resolve
 spec:
-  # No storageClassName on purpose: the cluster's default StorageClass is used.
-  # In kind that is "standard" (local-path provisioner, WaitForFirstConsumer), so the
-  # claim stays Pending until a pod that mounts it is scheduled. Apply it together
-  # with the Deployment below, never alone, or the PVC-pending alert will fire.
+  storageClassName: does-not-exist      # on purpose: no such class, so the claim never binds
   accessModes: ["ReadWriteOnce"]
   resources:
     requests:
-      storage: 100Mi        # not enforced by local-path; on a real cloud class this is a hard size
+      storage: 100Mi
 ---
 apiVersion: apps/v1
 kind: Deployment

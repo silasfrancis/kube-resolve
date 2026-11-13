@@ -1,0 +1,66 @@
+# Builds the chaos app and pushes it to Docker Hub: the good image (1.0.0) and the faulty one (1.1.0-faulty), for amd64 and arm64.
+# Runs on a push to main that touches apps/chaos-app, and by hand (Actions tab, "Run workflow").
+# Secrets (repository settings, Secrets and variables, Actions): DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token with Read and Write).
+name: chaos-app image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/chaos-app/**
+      - .github/workflows/chaos-app.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaos-app-image
+  cancel-in-progress: false
+
+env:
+  GOOD: 1.0.0            # same tags as apps/chaos-app/Taskfile.yaml and the manifests in k8s/manifests/workloads
+  BAD: 1.1.0-faulty
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v6
+
+      - name: Set up QEMU (for the arm64 build)
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push the good image
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/chaos-app
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false          # keeps the Docker Hub manifest list clean (no extra "unknown" entries)
+          build-args: |
+            VERSION=${{ env.GOOD }}
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/chaos-app:${{ env.GOOD }}
+
+      - name: Build and push the faulty image
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/chaos-app
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          build-args: |
+            VERSION=${{ env.BAD }}
+            FAULTY=true
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/chaos-app:${{ env.BAD }}

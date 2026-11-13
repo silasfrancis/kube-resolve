@@ -1,0 +1,80 @@
+# k6 scenario "latency": the script (ConfigMap) and the Job that runs it. GENERATED from k6/latency.js by k6/manifests.sh: edit the .js, not this file.
+# Start:   kubectl --context kind-kube-resolve apply -f k8s/k6/latency.yaml
+# Logs:    kubectl --context kind-kube-resolve -n k6 logs -f job/k6-latency
+# Stop:    kubectl --context kind-kube-resolve delete -f k8s/k6/latency.yaml
+# Again:   a finished Job is not started by a second apply, so delete it first, then apply.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: k6-latency
+  namespace: k6
+  labels:
+    app.kubernetes.io/name: k6-latency
+    app.kubernetes.io/part-of: kube-resolve
+data:
+  latency.js: |
+    // k6 scenario: latency. /slow?ms=800 on chaos-app: no failed request, and p95 must show the injected delay.
+    // Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/latency.yaml.
+    import http from 'k6/http';
+    import { check } from 'k6';
+    
+    const TARGET = 'http://chaos-app.workloads.svc:8080';
+    const RATE = 3;
+    const DURATION = '1m';
+    const DELAY_MS = 800;
+    const MARGIN_MS = 1200;   // p95 must stay under DELAY_MS + MARGIN_MS
+    
+    export const options = {
+      scenarios: { latency: { executor: 'constant-arrival-rate', rate: RATE, timeUnit: '1s', duration: DURATION, preAllocatedVUs: 20, maxVUs: 100 } },
+      thresholds: { http_req_failed: ['rate==0'], http_req_duration: [`p(95)>=${DELAY_MS}`, `p(95)<${DELAY_MS + MARGIN_MS}`] },
+    };
+    
+    export default function () {
+      check(http.get(`${TARGET}/slow?ms=${DELAY_MS}`, { timeout: '15s' }), { 'answers 200': (x) => x.status === 200 });
+    }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k6-latency
+  namespace: k6
+  labels:
+    app.kubernetes.io/name: k6-latency
+    app.kubernetes.io/part-of: kube-resolve
+spec:
+  backoffLimit: 0                    # a failed threshold is a result, not something to retry
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: k6-latency
+        app.kubernetes.io/part-of: kube-resolve
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: k6
+          image: grafana/k6:2.2.0
+          imagePullPolicy: IfNotPresent
+          args: ["run", "/scripts/latency.js"]
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+          resources:                 # one run at a time, on a small VM
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: script
+          configMap:
+            name: k6-latency

@@ -1,0 +1,85 @@
+# k6 scenario "errors": the script (ConfigMap) and the Job that runs it. GENERATED from k6/errors.js by k6/manifests.sh: edit the .js, not this file.
+# Start:   kubectl --context kind-kube-resolve apply -f k8s/k6/errors.yaml
+# Logs:    kubectl --context kind-kube-resolve -n k6 logs -f job/k6-errors
+# Stop:    kubectl --context kind-kube-resolve delete -f k8s/k6/errors.yaml
+# Again:   a finished Job is not started by a second apply, so delete it first, then apply.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: k6-errors
+  namespace: k6
+  labels:
+    app.kubernetes.io/name: k6-errors
+    app.kubernetes.io/part-of: kube-resolve
+data:
+  errors.js: |
+    // k6 scenario: errors. /error?rate=0.3 on chaos-app: between 20% and 40% of the answers must be 500.
+    // (The rate is sent with each request, so the app's own config is never changed.)
+    // Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/errors.yaml.
+    import http from 'k6/http';
+    import { Rate } from 'k6/metrics';
+    
+    const TARGET = 'http://chaos-app.workloads.svc:8080';
+    const RATE = 5;
+    const DURATION = '1m';
+    const ERROR_RATE = 0.3;
+    const LOW = 0.2;
+    const HIGH = 0.4;
+    
+    const injected5xx = new Rate('injected_5xx');
+    
+    export const options = {
+      scenarios: { errors: { executor: 'constant-arrival-rate', rate: RATE, timeUnit: '1s', duration: DURATION, preAllocatedVUs: 20, maxVUs: 100 } },
+      thresholds: { injected_5xx: [`rate>${LOW}`, `rate<${HIGH}`] },
+    };
+    
+    export default function () {
+      const res = http.get(`${TARGET}/error?rate=${ERROR_RATE}`, { timeout: '10s', responseCallback: http.expectedStatuses(200, 500) });
+      injected5xx.add(res.status === 500);
+    }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k6-errors
+  namespace: k6
+  labels:
+    app.kubernetes.io/name: k6-errors
+    app.kubernetes.io/part-of: kube-resolve
+spec:
+  backoffLimit: 0                    # a failed threshold is a result, not something to retry
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: k6-errors
+        app.kubernetes.io/part-of: kube-resolve
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: k6
+          image: grafana/k6:2.2.0
+          imagePullPolicy: IfNotPresent
+          args: ["run", "/scripts/errors.js"]
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+          resources:                 # one run at a time, on a small VM
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: script
+          configMap:
+            name: k6-errors

@@ -1,0 +1,70 @@
+# Bad-rollout scenario. The SAME Deployment as chaos-app.yaml (same name, labels and selector), only the image differs:
+# the faulty build 1.1.0-faulty, whose /healthz answers 503, so its pods never become Ready.
+# Apply it on top of a running chaos-app to start a rollout that stalls; chaos-app keeps serving from its old pods
+# (maxSurge 1, maxUnavailable 0). Only the Deployment is here: the Service and ServiceMonitor already exist.
+# Apply this single file, never the whole folder. To go back by hand: apply chaos-app.yaml again.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chaos-app
+  namespace: workloads
+  labels:
+    app.kubernetes.io/name: chaos-app
+    app.kubernetes.io/part-of: kube-resolve
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 60      # a bad rollout is reported as failed after 1 minute
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: chaos-app
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: chaos-app
+        app.kubernetes.io/part-of: kube-resolve
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: chaos-app
+          image: kube-resolve/chaos-app:1.1.0-faulty
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: ERROR_RATE
+              value: "0"
+            - name: SLOW_MS
+              value: "1000"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 64Mi          # small on purpose, so /leak ends in OOMKilled quickly
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

@@ -1,6 +1,6 @@
 # Ingress rules for the team workloads. Default deny, then only what the demo needs.
 # IMPORTANT: a NetworkPolicy is only enforced when the cluster's network plugin implements it. kind's default plugin (kindnet)
-# may not, in which case these objects exist but change nothing. `bash scripts/netpol-check.sh` tests which case you are in.
+# may not, in which case these objects exist but change nothing.
 # Egress is not restricted (future work); the n8n server is outside the cluster and talks to the API server, which is not pod traffic.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -22,10 +22,8 @@ metadata:
     app.kubernetes.io/part-of: kube-resolve
 spec:
   podSelector:
-    matchExpressions:
-      - key: app.kubernetes.io/name
-        operator: In
-        values: [chaos-app, chaos-app-pvc, chaos-app-fulldisk]
+    matchLabels:
+      app.kubernetes.io/part-of: kube-resolve      # every chaos-app* pod carries this label, so a new manifest needs no edit here
   policyTypes: [Ingress]
   ingress:
     # Prometheus (in the monitoring namespace) scrapes /metrics.
@@ -36,11 +34,11 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
-    # The k6 pods carry this label.
+    # k6 runs in its own namespace (k6) and sends the load.
     - from:
-        - podSelector:
+        - namespaceSelector:
             matchLabels:
-              app.kubernetes.io/name: chaos-load
+              kubernetes.io/metadata.name: k6
       ports:
         - protocol: TCP
           port: 8080

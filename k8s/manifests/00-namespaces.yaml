@@ -18,3 +18,10 @@ metadata:
   name: workloads
   labels:
     app.kubernetes.io/part-of: kube-resolve
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: k6
+  labels:
+    app.kubernetes.io/part-of: kube-resolve

@@ -1,0 +1,95 @@
+# k6 scenario "crash": the script (ConfigMap) and the Job that runs it. GENERATED from k6/crash.js by k6/manifests.sh: edit the .js, not this file.
+# Start:   kubectl --context kind-kube-resolve apply -f k8s/k6/crash.yaml
+# Logs:    kubectl --context kind-kube-resolve -n k6 logs -f job/k6-crash
+# Stop:    kubectl --context kind-kube-resolve delete -f k8s/k6/crash.yaml
+# Again:   a finished Job is not started by a second apply, so delete it first, then apply.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: k6-crash
+  namespace: k6
+  labels:
+    app.kubernetes.io/name: k6-crash
+    app.kubernetes.io/part-of: kube-resolve
+data:
+  crash.js: |
+    // k6 scenario: crash. /crash on chaos-app-crash, wait until /healthz answers again, crash it again, until CrashLoopBackOff.
+    // The kubelet waits longer between restarts each time (10 s up to 5 minutes), so a run can take 20 minutes or more, and
+    // KRPodCrashLooping needs the CrashLoopBackOff state for 2 minutes. Watch: kubectl -n workloads get pods -w
+    // Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/crash.yaml.
+    import http from 'k6/http';
+    import { check, sleep } from 'k6';
+    
+    const TARGET = 'http://chaos-app-crash.workloads.svc:8080';
+    const CRASHES = 8;
+    const RECOVER_S = 360;   // how long to wait for the pod to come back after each crash
+    
+    export const options = {
+      scenarios: { crash: { executor: 'shared-iterations', vus: 1, iterations: 1, maxDuration: '40m' } },
+      thresholds: { checks: ['rate==1'] },
+    };
+    
+    export default function () {
+      let crashed = 0;
+      for (let i = 0; i < CRASHES; i++) {
+        const res = http.get(`${TARGET}/crash`, { timeout: '5s' });
+        if (res.status === 200) crashed++;
+        console.log(`crash ${i + 1} of ${CRASHES}: status ${res.status}`);
+        sleep(1);   // the process exits 100 ms after the answer
+        let waited = 0;
+        let up = false;
+        while (waited < RECOVER_S) {
+          if (http.get(`${TARGET}/healthz`, { timeout: '2s' }).status === 200) { up = true; break; }
+          sleep(5);
+          waited += 5;
+        }
+        if (!up) { console.log(`the pod did not come back within ${RECOVER_S}s, stopping`); break; }
+      }
+      check(crashed, { '/crash was accepted at least 3 times': (n) => n >= 3 });
+    }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k6-crash
+  namespace: k6
+  labels:
+    app.kubernetes.io/name: k6-crash
+    app.kubernetes.io/part-of: kube-resolve
+spec:
+  backoffLimit: 0                    # a failed threshold is a result, not something to retry
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: k6-crash
+        app.kubernetes.io/part-of: kube-resolve
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: k6
+          image: grafana/k6:2.2.0
+          imagePullPolicy: IfNotPresent
+          args: ["run", "/scripts/crash.js"]
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+          resources:                 # one run at a time, on a small VM
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: script
+          configMap:
+            name: k6-crash

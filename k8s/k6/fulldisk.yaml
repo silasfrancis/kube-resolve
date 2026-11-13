@@ -1,0 +1,88 @@
+# k6 scenario "fulldisk": the script (ConfigMap) and the Job that runs it. GENERATED from k6/fulldisk.js by k6/manifests.sh: edit the .js, not this file.
+# Start:   kubectl --context kind-kube-resolve apply -f k8s/k6/fulldisk.yaml
+# Logs:    kubectl --context kind-kube-resolve -n k6 logs -f job/k6-fulldisk
+# Stop:    kubectl --context kind-kube-resolve delete -f k8s/k6/fulldisk.yaml
+# Again:   a finished Job is not started by a second apply, so delete it first, then apply.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: k6-fulldisk
+  namespace: k6
+  labels:
+    app.kubernetes.io/name: k6-fulldisk
+    app.kubernetes.io/part-of: kube-resolve
+data:
+  fulldisk.js: |
+    // k6 scenario: fulldisk. POST /fill on chaos-app-fulldisk until the 100Mi limit of the emptyDir is passed; the kubelet then evicts the pod.
+    // The files are left in place on purpose: deleting them would bring the volume back under its limit before the eviction.
+    // Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/fulldisk.yaml.
+    import http from 'k6/http';
+    import { check, sleep } from 'k6';
+    
+    const TARGET = 'http://chaos-app-fulldisk.workloads.svc:8080';
+    const STEP_MB = 50;
+    const FILLS = 3;     // 3 x 50 MB passes the 100Mi limit
+    const PAUSE_S = 5;
+    
+    export const options = {
+      scenarios: { fulldisk: { executor: 'shared-iterations', vus: 1, iterations: 1, maxDuration: '3m' } },
+      thresholds: { checks: ['rate==1'] },
+    };
+    
+    export default function () {
+      let accepted = 0;
+      for (let i = 0; i < FILLS; i++) {
+        const res = http.post(`${TARGET}/fill?mb=${STEP_MB}`, null, { timeout: '30s' });
+        console.log(`fill ${i + 1} of ${FILLS}: status ${res.status} ${String(res.body).slice(0, 120)}`);
+        if (res.status !== 200) break;
+        accepted++;
+        sleep(PAUSE_S);
+      }
+      check(accepted, { 'the first fill was accepted': (n) => n >= 1 });
+    }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k6-fulldisk
+  namespace: k6
+  labels:
+    app.kubernetes.io/name: k6-fulldisk
+    app.kubernetes.io/part-of: kube-resolve
+spec:
+  backoffLimit: 0                    # a failed threshold is a result, not something to retry
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: k6-fulldisk
+        app.kubernetes.io/part-of: kube-resolve
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: k6
+          image: grafana/k6:2.2.0
+          imagePullPolicy: IfNotPresent
+          args: ["run", "/scripts/fulldisk.js"]
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+          resources:                 # one run at a time, on a small VM
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: script
+          configMap:
+            name: k6-fulldisk

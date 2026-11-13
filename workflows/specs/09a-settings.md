@@ -15,19 +15,18 @@ execution history and in the workflow exports that go to Git. Approver member ID
 |---|---|---|---|
 | 1 | `Execute Workflow Trigger` | Execute Workflow Trigger | no input fields (if n8n asks for an input data mode, choose "Accept all data") |
 | 2 | `Values` | Edit Fields (Set) | Mode **JSON**, JSON Output = the block below, "Include Other Input Fields" off |
-| 3 | `Check and return` | Code, Run Once for All Items | paste `workflows/code/27-settings-check.js` |
+| 3 | `Check and return` | Code, Run Once for All Items | paste `workflows/code/27-settings-check.js` (it checks the keys it knows and lets any extra key through, so adding a setting later needs no change to it) |
 
 JSON for `Values` (replace the two marked values with the ones already in your `Build Slack message` node of `06 notify`):
 
 ```json
 {
-  "cluster":    { "name": "kube-resolve" },
-  "k8s":        { "api_url": "https://kube-resolve-control-plane:6443" },
+  "cluster":    { "name": "kube-resolve", "api_url": "https://kube-resolve-control-plane:6443" },
   "prometheus": { "url": "http://kube-resolve-control-plane:30090" },
   "loki":       { "url": "http://kube-resolve-control-plane:30310" },
   "incident":   { "reopen_window_minutes": 30 },
   "slack":      { "alerts_channel_id": "REPLACE with your real channel ID" },
-  "urls":       { "grafana": "REPLACE with your real Grafana URL", "prometheus_public": "" }
+  "urls":       { "grafana_public": "REPLACE with your real Grafana URL", "prometheus_public": "" }
 }
 ```
 
@@ -48,11 +47,11 @@ that must change. Do them one at a time, in this order, and run each once before
 | 2 | `03 diagnose` | after `Execute Workflow Trigger` | `Load incident` Query Parameters: `{{ [$('Execute Workflow Trigger').item.json.incident_id] }}` | paste `6-diagnose-plan.js` into `Plan requests` |
 | 3 | `15 slack-investigate` | between `Signature ok?` (true) and `Parse command` | none (`Parse command` reads `Raw body to text` by name) | paste `16-investigate-parse.js` |
 | 4 | `08 remediate-restart` | after `Execute Workflow Trigger` | `Request action` Query Parameters: `{{ [$('Execute Workflow Trigger').item.json.incident_id, 'restart', '{}', $('Execute Workflow Trigger').item.json.requested_by ?? 'policy', $('Execute Workflow Trigger').item.json.approval_id ?? ''] }}` | paste `9-remediate-restart-request.js` |
-| 5 | `08 remediate-scale` | after `Config` | none (`Load target` already reads the trigger by name) | paste `21-remediate-scale-plan.js`; `Read deployment` URL: `{{ $('Settings').first().json.data.k8s.api_url + '/apis/apps/v1/namespaces/' + encodeURIComponent($json.namespace) + '/deployments/' + encodeURIComponent(String($json.workload).split('/')[1]) }}` |
-| 6 | `08 remediate-rollback` | after `Execute Workflow Trigger` | none (`Load target` already reads the trigger by name) | paste `24-remediate-rollback-plan.js`; `Read deployment` URL as in row 5; `Read replicasets` URL: `{{ $('Settings').first().json.data.k8s.api_url + '/apis/apps/v1/namespaces/' + encodeURIComponent($('Load target').item.json.namespace) + '/replicasets' }}` |
+| 5 | `08 remediate-scale` | after `Config` | none (`Load target` already reads the trigger by name) | paste `21-remediate-scale-plan.js`; `Read deployment` URL: `{{ $('Settings').first().json.data.cluster.api_url + '/apis/apps/v1/namespaces/' + encodeURIComponent($json.namespace) + '/deployments/' + encodeURIComponent(String($json.workload).split('/')[1]) }}` |
+| 6 | `08 remediate-rollback` | after `Execute Workflow Trigger` | none (`Load target` already reads the trigger by name) | paste `24-remediate-rollback-plan.js`; `Read deployment` URL as in row 5; `Read replicasets` URL: `{{ $('Settings').first().json.data.cluster.api_url + '/apis/apps/v1/namespaces/' + encodeURIComponent($('Load target').item.json.namespace) + '/replicasets' }}` |
 | 7 | `09 verify` | after `Config` (so `Config` then `Settings` then `Load verify context`) | none (`Load verify context` already reads the trigger by name) | paste `11-verify-init.js` into `Init loop` |
 | 8 | `10 error-handler` | after `Record error`, before `Post to Slack`; Settings: On Error = **Continue** | none (`Post to Slack` reads `Format error` by name) | `Post to Slack` channel (By ID): `{{ $('Settings').first().json.data.slack.alerts_channel_id }}` |
-| 9 | `01 ingest` | between `Alertmanager webhook` and `Validate and split` | none, `1-validate-split.js` now reads the webhook by name | paste `1-validate-split.js` and `4-build-record.js`; `GET pod` URL: `{{ $('Settings').first().json.data.k8s.api_url }}/api/v1/namespaces/{{ $json.namespace }}/pods/{{ $json.pod }}`; `GET ReplicaSet` URL: `{{ $('Settings').first().json.data.k8s.api_url }}/apis/apps/v1/namespaces/{{ $json.namespace }}/replicasets/{{ $json.rs_name }}` |
+| 9 | `01 ingest` | between `Alertmanager webhook` and `Validate and split` | none, `1-validate-split.js` now reads the webhook by name | paste `1-validate-split.js` and `4-build-record.js`; `GET pod` URL: `{{ $('Settings').first().json.data.cluster.api_url }}/api/v1/namespaces/{{ $json.namespace }}/pods/{{ $json.pod }}`; `GET ReplicaSet` URL: `{{ $('Settings').first().json.data.cluster.api_url }}/apis/apps/v1/namespaces/{{ $json.namespace }}/replicasets/{{ $json.rs_name }}` |
 
 `01` goes last because it is the front door. `15` answers Slack within 3 seconds and now makes one more sub-workflow call
 before it answers (a few tens of milliseconds, but watch the first real `/investigate`).
