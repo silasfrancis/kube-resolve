@@ -1,5 +1,5 @@
 // k6 scenario: oom. /leak in steps on chaos-app-oom until the container is OOMKilled (limit 64Mi): a request fails before the cap.
-// Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/oom.yaml.
+// Settings: edit here, then run: bash k6/manifests.sh (rebuilds k8s/k6/oom.yaml)
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 

@@ -1,6 +1,3 @@
-# Builds the chaos app and pushes it to Docker Hub: the good image (1.0.0) and the faulty one (1.1.0-faulty), for amd64 and arm64.
-# Runs on a push to main that touches apps/chaos-app, and by hand (Actions tab, "Run workflow").
-# Secrets (repository settings, Secrets and variables, Actions): DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token with Read and Write).
 name: chaos-app image
 
 on:
@@ -18,49 +15,78 @@ concurrency:
   group: chaos-app-image
   cancel-in-progress: false
 
-env:
-  GOOD: 1.0.0            # same tags as apps/chaos-app/Taskfile.yaml and the manifests in k8s/manifests/workloads
-  BAD: 1.1.0-faulty
-
 jobs:
-  image:
+  versions:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    outputs:
+      versions: ${{ steps.set-versions.outputs.versions }}
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          fetch-depth: 0 
 
-      - name: Set up QEMU (for the arm64 build)
-        uses: docker/setup-qemu-action@v4
+      - name: Generate dynamic versions
+        id: set-versions
+        run: |
+          # Get the latest git tag (falls back to v1.0.0 if no tags exist yet)
+          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v1.0.0")
+          CLEAN_TAG="${LATEST_TAG#v}" # Strip 'v' if you use v1.0.0 formatting
+          
+          # Split version into Major, Minor, and Patch
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$CLEAN_TAG"
+          
+          # Fallback if patch is empty
+          PATCH=${PATCH:-0}
+          
+          # Count commits since that tag
+          COMMITS_SINCE=$(git rev-list --count ${LATEST_TAG}..HEAD 2>/dev/null || echo "0")
+          
+          # Calculate final patch number
+          NEW_PATCH=$((PATCH + COMMITS_SINCE))
+          BASE_VERSION="$MAJOR.$MINOR.$NEW_PATCH"
+          
+          # Create JSON array for the matrix (e.g., ["1.0.3", "1.0.3-fault"])
+          VERSIONS_JSON="[\"$BASE_VERSION\", \"$BASE_VERSION-fault\"]"
+          
+          echo "versions=$VERSIONS_JSON" >> $GITHUB_OUTPUT
+          echo "Calculated version: $BASE_VERSION"
+
+  image:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJson(needs.versions.outputs.versions) }}
+        
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+
+      - name: Set up QEMU 
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
 
       - name: Log in to Docker Hub
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push the good image
-        uses: docker/build-push-action@v7
+      - name: Build and push
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
         with:
           context: apps/chaos-app
           platforms: linux/amd64,linux/arm64
           push: true
-          provenance: false          # keeps the Docker Hub manifest list clean (no extra "unknown" entries)
+          provenance: false 
           build-args: |
-            VERSION=${{ env.GOOD }}
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/chaos-app:${{ env.GOOD }}
-
-      - name: Build and push the faulty image
-        uses: docker/build-push-action@v7
-        with:
-          context: apps/chaos-app
-          platforms: linux/amd64,linux/arm64
-          push: true
-          provenance: false
-          build-args: |
-            VERSION=${{ env.BAD }}
-            FAULTY=true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/chaos-app:${{ env.BAD }}
+            VERSION=${{ matrix.env }}
+            FAULTY=${{ contains(matrix.env, '-fault') && 'true' || 'false' }}
+          tags: ${{ vars.DOCKERHUB_USERNAME }}/chaos-app:${{ matrix.env }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

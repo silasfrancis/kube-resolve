@@ -1,5 +1,5 @@
 // k6 scenario: smoke (positive checks). One pass over the read endpoints of chaos-app, a /config round trip, and two bad inputs.
-// Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/smoke.yaml.
+// Settings: edit here, then run: bash k6/manifests.sh (rebuilds k8s/k6/smoke.yaml)
 import http from 'k6/http';
 import { check } from 'k6';
 

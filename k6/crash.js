@@ -1,7 +1,7 @@
 // k6 scenario: crash. /crash on chaos-app-crash, wait until /healthz answers again, crash it again, until CrashLoopBackOff.
 // The kubelet waits longer between restarts each time (10 s up to 5 minutes), so a run can take 20 minutes or more, and
 // KRPodCrashLooping needs the CrashLoopBackOff state for 2 minutes. Watch: kubectl -n workloads get pods -w
-// Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/crash.yaml.
+// Settings: edit here, then run: bash k6/manifests.sh (rebuilds k8s/k6/crash.yaml)
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 

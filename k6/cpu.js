@@ -2,7 +2,7 @@
 // Starting point from the numbers, not a measurement: the limit is 250m and the alert is above 80% (200m). One request a second
 // burning 300 ms is 0.3 CPU of demand: one pod is held at its limit (alert fires); after a scale to 2 each pod carries 0.15 CPU
 // (60%) and the alert clears. If it never fires, raise WORK_MS; if it does not clear after the scale, lower it.
-// Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/cpu.yaml.
+// Settings: edit here, then run: bash k6/manifests.sh (rebuilds k8s/k6/cpu.yaml)
 import http from 'k6/http';
 import { check } from 'k6';
 

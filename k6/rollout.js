@@ -1,7 +1,7 @@
 // k6 scenario: rollout (bad rollout under load). Steady traffic on chaos-app while chaos-app-bad-rollout.yaml is applied by hand.
 // The faulty pods never become Ready, so users must see no errors and no answer may come from the faulty build.
 // Order: apply this Job, wait a minute, apply k8s/manifests/workloads/chaos-app-bad-rollout.yaml, approve the rollback in Slack.
-// Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/rollout.yaml.
+// Settings: edit here, then run: bash k6/manifests.sh (rebuilds k8s/k6/rollout.yaml)
 import http from 'k6/http';
 import { check } from 'k6';
 import { Rate } from 'k6/metrics';

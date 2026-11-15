@@ -1,6 +1,6 @@
 // k6 scenario: steady (positive load). A steady mix of /, /work and /slow on chaos-app; no failed request allowed.
 // Run it once on a healthy cluster as the baseline, read p(95) in the log, then set P95_MS a little above it.
-// Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/steady.yaml.
+// Settings: edit here, then run: bash k6/manifests.sh (rebuilds k8s/k6/steady.yaml)
 import http from 'k6/http';
 import { check } from 'k6';
 

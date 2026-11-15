@@ -1,5 +1,5 @@
 // k6 scenario: latency. /slow?ms=800 on chaos-app: no failed request, and p95 must show the injected delay.
-// Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/latency.yaml.
+// Settings: edit here, then run: bash k6/manifests.sh (rebuilds k8s/k6/latency.yaml)
 import http from 'k6/http';
 import { check } from 'k6';
 

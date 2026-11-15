@@ -1,6 +1,6 @@
 // k6 scenario: fulldisk. POST /fill on chaos-app-fulldisk until the 100Mi limit of the emptyDir is passed; the kubelet then evicts the pod.
 // The files are left in place on purpose: deleting them would bring the volume back under its limit before the eviction.
-// Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/fulldisk.yaml.
+// Settings: edit here, then run: bash k6/manifests.sh (rebuilds k8s/k6/fulldisk.yaml)
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 

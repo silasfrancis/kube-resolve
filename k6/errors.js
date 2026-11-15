@@ -1,6 +1,6 @@
 // k6 scenario: errors. /error?rate=0.3 on chaos-app: between 20% and 40% of the answers must be 500.
 // (The rate is sent with each request, so the app's own config is never changed.)
-// Settings: edit here, then run `bash k6/manifests.sh` to rebuild k8s/k6/errors.yaml.
+// Settings: edit here, then run: bash k6/manifests.sh (rebuilds k8s/k6/errors.yaml)
 import http from 'k6/http';
 import { Rate } from 'k6/metrics';
 
