@@ -14,7 +14,7 @@
       "typeVersion": 2.2,
       "position": [
         0,
-        -240
+        -608
       ],
       "id": "71b012dc-2779-44e0-aa13-4ce112ce6a30",
       "name": "Webhook",
@@ -29,7 +29,7 @@
       "typeVersion": 1.2,
       "position": [
         224,
-        -240
+        -608
       ],
       "id": "38c14cc8-a5b0-49ec-b567-0f2fbb3eebad",
       "name": "Raw body to text"
@@ -89,7 +89,7 @@
       "typeVersion": 1.4,
       "position": [
         448,
-        -240
+        -608
       ],
       "id": "a965376d-ee4b-4f65-b3aa-7c124578315e",
       "name": "Verify signature"
@@ -123,7 +123,7 @@
       "typeVersion": 2.4,
       "position": [
         672,
-        -240
+        -608
       ],
       "id": "8fb3cc0b-7219-4f79-8d4d-9abc890687e3",
       "name": "Signature ok?"
@@ -136,59 +136,10 @@
       "typeVersion": 2,
       "position": [
         1120,
-        -240
+        -608
       ],
       "id": "0b316423-4c23-4b9d-a5e7-9dfaabb45df1",
       "name": "Parse command"
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 4
-          },
-          "conditions": [
-            {
-              "id": "ea5333aa-5355-4d12-8185-23a9e7be312e",
-              "leftValue": "={{ $json.ok }}",
-              "rightValue": "",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.4,
-      "position": [
-        1344,
-        -240
-      ],
-      "id": "a64243d5-0e79-4eb0-aca7-edcd473dd77b",
-      "name": "Parse ok?f"
-    },
-    {
-      "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ { response_type: 'ephemeral', text: $json.usage } }}",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.5,
-      "position": [
-        1568,
-        -240
-      ],
-      "id": "9433e3a0-eba4-47b3-9755-21d71eee4141",
-      "name": "Respond usage"
     },
     {
       "parameters": {
@@ -198,8 +149,8 @@
       "type": "n8n-nodes-base.crypto",
       "typeVersion": 2,
       "position": [
-        1792,
-        -240
+        2016,
+        -608
       ],
       "id": "c9c9e889-baa0-4ec8-ae70-624359a505af",
       "name": "Fingerprint"
@@ -215,8 +166,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        2016,
-        -240
+        2240,
+        -608
       ],
       "id": "ecc56770-b31f-42a1-ac9e-abc734ace72d",
       "name": "Allowed?",
@@ -255,41 +206,11 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        2240,
-        -240
+        2464,
+        -608
       ],
       "id": "6ed4587f-87ca-492e-91e6-4f4ebfd1958b",
       "name": "Is allowed?"
-    },
-    {
-      "parameters": {
-        "respondWith": "json",
-        "responseBody": "={ \"response_type\": \"ephemeral\", \"text\": \"Only people on the approver list can run /investigate.\" }",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.5,
-      "position": [
-        2464,
-        -144
-      ],
-      "id": "536419d4-190a-42b4-9739-e6154a1d15c3",
-      "name": "Respond not allowed"
-    },
-    {
-      "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ { response_type: 'ephemeral', text: 'Investigation requested for ' + $('Fingerprint').item.json.namespace + '/' + $('Fingerprint').item.json.workload.replace('deployment/', '') + ' (' + $('Fingerprint').item.json.alert_type + '). If one is already open, follow its Slack message.' } }}",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.5,
-      "position": [
-        2464,
-        -336
-      ],
-      "id": "ef25670d-a023-4c70-b157-5dbc4ae91f1d",
-      "name": "Respond ack"
     },
     {
       "parameters": {
@@ -302,8 +223,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        2688,
-        -336
+        2912,
+        -704
       ],
       "id": "93b40261-04b0-47d3-b9bb-6652129acc1a",
       "name": "Upsert incident",
@@ -342,8 +263,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        2912,
-        -336
+        3136,
+        -704
       ],
       "id": "204784ac-7e37-45f6-9ca5-a7d7d6273c59",
       "name": "Start investigation?"
@@ -385,8 +306,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
-        3136,
-        -336
+        3360,
+        -704
       ],
       "id": "e3b8bf34-8feb-431e-8679-0915e946a984",
       "name": "Orchestrate"
@@ -414,10 +335,136 @@
       "typeVersion": 1.4,
       "position": [
         896,
-        -240
+        -608
       ],
       "id": "e8f4b3fb-4ce7-48e5-918a-d482b92ce328",
       "name": "Settings"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ea5333aa-5355-4d12-8185-23a9e7be312e",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1344,
+        -608
+      ],
+      "id": "a64243d5-0e79-4eb0-aca7-edcd473dd77b",
+      "name": "Parse ok?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"response_type\": \"ephemeral\",\n  \"text\": \"Investigation request sent by {{ $('Webhook').item.json.body.user_name }}, awaiting acknowledgement. Please be on standby\"\n}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1568,
+        -608
+      ],
+      "id": "9433e3a0-eba4-47b3-9755-21d71eee4141",
+      "name": "Respond to request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Webhook').item.json.body.response_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"response_type\": \"ephemeral\",\n  \"text\": \"Investigation requested for {{ $('Parse command').item.json.workload }} ({{ $('Parse command').item.json.alert_type }}) in namespace: {{ $('Parse command').item.json.namespace }}. If one is already open, follow its Slack message.\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2688,
+        -704
+      ],
+      "id": "c7bad51c-0200-467f-a9f0-59ceec39289c",
+      "name": "Respond ack"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Webhook').item.json.body.response_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{ \"response_type\": \"ephemeral\", \"text\": \"Only people on the approver list can run /investigate.\" }",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2688,
+        -512
+      ],
+      "id": "620533df-50b0-41e8-94ac-eb42ef0e9498",
+      "name": "Respond not allowed"
+    },
+    {
+      "parameters": {
+        "amount": 1
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1792,
+        -608
+      ],
+      "id": "aa69ae46-d5bd-4871-8772-835dba575289",
+      "name": "Wait",
+      "webhookId": "06fe744f-1b23-4746-8f94-1e5041d50dfa"
     }
   ],
   "pinData": {},
@@ -470,29 +517,7 @@
       "main": [
         [
           {
-            "node": "Parse ok?f",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Parse ok?f": {
-      "main": [
-        [
-          {
-            "node": "Respond usage",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Respond usage": {
-      "main": [
-        [
-          {
-            "node": "Fingerprint",
+            "node": "Parse ok?",
             "type": "main",
             "index": 0
           }
@@ -539,17 +564,6 @@
         ]
       ]
     },
-    "Respond ack": {
-      "main": [
-        [
-          {
-            "node": "Upsert incident",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Upsert incident": {
       "main": [
         [
@@ -582,6 +596,50 @@
           }
         ]
       ]
+    },
+    "Parse ok?": {
+      "main": [
+        [
+          {
+            "node": "Respond to request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond to request": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond ack": {
+      "main": [
+        [
+          {
+            "node": "Upsert incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Fingerprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": true,
@@ -593,7 +651,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "6e63b51a-4db6-4c50-95d0-10d0605d8a58",
+  "versionId": "4872e58d-5f34-4c99-a3b5-831a201d6e43",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"

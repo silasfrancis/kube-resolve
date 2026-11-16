@@ -1,5 +1,32 @@
 # Everything that starts or applies something. Run `task` to list the tasks, from the repo root.
 # Settings come from .env in this folder (cp .env.example .env). Install task with scripts/install-tools.sh.
+#
+# RUN ORDER, start to finish (on the VM):
+#   1. task stack:up                 platform: n8n, Postgres, cloudflared (+ the kind link once the cluster exists)
+#   2. task cluster:up               cluster: kind, observability, namespaces, RBAC (then task cluster:netpol when you want the NetworkPolicies)
+#   3. task policy:seed              load policies/kube-resolve/policy.yaml into the incident store (after every policy edit)
+#   4. build/publish the workflows in the n8n UI, then check the plumbing:  task cluster:api-check
+#   5. task demo                     whole flow through n8n and Postgres, no cluster needed (dry run)
+#   6. a chaos scenario:             task workload:up NAME=<manifest>  ->  task k6:run SCENARIO=<scenario>  ->  task alerts / task status
+#                                    ->  task k6:logs SCENARIO=<scenario>  ->  clean up with task k6:stop and task workload:down
+#   7. task ai:eval                  AI eval on the recorded answers (task ai:eval:live calls Gemini)
+#   8. task db:backup, task db:restore-test
+#
+# The chaos-app image is built by CI; the image names in k8s/manifests/workloads/ are yours to set. Nothing here builds or loads images.
+#
+# CHAOS SCENARIOS: which workload manifest each k6 scenario needs (one scenario at a time; always stop the previous one first)
+#   k6 scenario   workload manifest (NAME=)        notes
+#   smoke         chaos-app (default)              positive checks
+#   steady        chaos-app (default)              baseline: run first and read p95
+#   errors        chaos-app (default)              error-rate alert
+#   latency       chaos-app (default)              latency alert
+#   rollout       chaos-app (default)              while it runs, task workload:up NAME=chaos-app-bad-rollout; go back with task workload:up
+#   cpu           chaos-app-cpu                    high CPU alert, scale
+#   oom           chaos-app-oom                    OOMKilled
+#   crash         chaos-app-crash                  CrashLoopBackOff (can take 20 minutes: the kubelet back-off grows)
+#   fulldisk      chaos-app-fulldisk               volume fills
+#   (no k6)       chaos-app-bad-image              ImagePullBackOff
+#   (no k6)       chaos-app-pvc                    PVC stuck Pending
 version: "3"
 
 dotenv: [".env"]
@@ -88,7 +115,7 @@ tasks:
   # ---------------------------------------------------------------- kind cluster
 
   cluster:up:
-    desc: Whole cluster side in order - create, observability, RBAC and the sample workload, RBAC tests
+    desc: Whole cluster side in order - create, observability, RBAC and namespaces, RBAC tests
     cmds:
       - task: cluster:create
       - task: cluster:observability
@@ -156,12 +183,10 @@ tasks:
         helm --kube-context kind-kube-resolve list -n monitoring
 
   cluster:apply:
-    desc: Apply namespaces, RBAC and the sample workload, then export the ServiceAccount tokens
+    desc: Apply namespaces and RBAC, then export the ServiceAccount tokens (the workload is task workload:up)
     cmds:
-      - |
-        {{.KC}} apply -f k8s/manifests/00-namespaces.yaml
-        {{.KC}} apply -f k8s/manifests/rbac/
-        # {{.KC}} apply -f k8s/manifests/workloads/
+      - '{{.KC}} apply -f k8s/manifests/00-namespaces.yaml'
+      - '{{.KC}} apply -f k8s/manifests/rbac/'
       - task: cluster:tokens
 
   cluster:netpol:
@@ -277,13 +302,113 @@ tasks:
         echo "  Kubernetes API : {{.API_URL}}"
         echo "  Prometheus     : http://kube-resolve-control-plane:30090"
         echo "  Loki           : http://kube-resolve-control-plane:30310"
-        echo "  Grafana        : http://kube-resolve-control-plane:30300"   (password: {{.SECRETS}}/grafana_admin_password)"
+        echo "  Grafana        : http://kube-resolve-control-plane:30300  (password: {{.SECRETS}}/grafana_admin_password)"
         echo "n8n credentials (Header Auth, header Authorization, value 'Bearer <token>'):"
         echo "  k8s-diagnose        <- {{.SECRETS}}/n8n_diagnose_token"
         echo "  k8s-remediate       <- {{.SECRETS}}/n8n_remediate_token"
         echo "  alertmanager ingest <- {{.SECRETS}}/alertmanager_webhook_token"
         echo "Next: task stack:up (puts n8n on the kind network and trusts the cluster CA), then task cluster:api-check"
-      
+
+  # ---------------------------------------------------------------- policy
+
+  policy:seed:
+    desc: Validate policies/kube-resolve/policy.yaml and load it into policy_config (safe to re-run; the kill switch is only created when missing)
+    cmds:
+      - bash scripts/policy-seed.sh {{.CLI_ARGS}}
+
+  # ---------------------------------------------------------------- chaos-app (the workload the incidents are about)
+
+  workload:up:
+    desc: "Apply one manifest from k8s/manifests/workloads/ (NAME=chaos-app by default, or e.g. NAME=chaos-app-oom). One scenario at a time"
+    vars:
+      N: '{{.NAME | default "chaos-app"}}'
+    preconditions:
+      - sh: test -f k8s/manifests/workloads/{{.N}}.yaml
+        msg: "k8s/manifests/workloads/{{.N}}.yaml does not exist (NAME must be a file name without .yaml)"
+    cmds:
+      - '{{.KC}} apply -f k8s/manifests/workloads/{{.N}}.yaml'
+      - 'echo "applied {{.N}}. Watch it with: task status"'
+
+  workload:down:
+    desc: "Delete what a manifest created (NAME=chaos-app by default). chaos-app-bad-rollout shares the chaos-app Deployment: go back with task workload:up instead"
+    vars:
+      N: '{{.NAME | default "chaos-app"}}'
+    preconditions:
+      - sh: test -f k8s/manifests/workloads/{{.N}}.yaml
+        msg: "k8s/manifests/workloads/{{.N}}.yaml does not exist (NAME must be a file name without .yaml)"
+    cmds:
+      - '{{.KC}} delete --ignore-not-found -f k8s/manifests/workloads/{{.N}}.yaml'
+
+  status:
+    desc: What is running now - platform containers, the workloads namespace and the k6 Jobs
+    cmds:
+      - docker compose ps
+      - '{{.KC}} get deployments,pods,pvc -n workloads'
+      - '{{.KC}} get jobs,pods -n k6'
+
+  alerts:
+    desc: Alerts Prometheus has pending or firing right now (what a chaos scenario should trigger). Watchdog is left out
+    silent: true
+    cmds:
+      - |
+        docker run --rm --network kind curlimages/curl:latest -sS --max-time 15 http://kube-resolve-control-plane:30090/api/v1/alerts | python3 -c '
+        import json, sys
+        rows = [a for a in json.load(sys.stdin)["data"]["alerts"] if a["labels"].get("alertname") != "Watchdog"]
+        if not rows:
+            print("no pending or firing alerts")
+        for a in rows:
+            l = a["labels"]
+            print(a["state"].ljust(8), l.get("alertname", "?").ljust(28), l.get("namespace", "-").ljust(12), l.get("deployment") or l.get("pod") or "")
+        '
+
+  # ---------------------------------------------------------------- k6 load scenarios
+
+  k6:gen:
+    desc: Rebuild k8s/k6/*.yaml from k6/*.js (the manifests are generated; edit the .js, never the YAML)
+    cmds:
+      - bash k6/manifests.sh
+
+  k6:run:
+    desc: "Run a scenario (SCENARIO=smoke|steady|errors|latency|rollout|cpu|oom|crash|fulldisk): regenerates the manifest, removes an earlier run, starts it"
+    requires:
+      vars: [SCENARIO]
+    preconditions:
+      - sh: test -f k6/{{.SCENARIO}}.js
+        msg: "k6/{{.SCENARIO}}.js does not exist"
+    cmds:
+      - task: k6:gen
+      - '{{.KC}} delete --ignore-not-found -f k8s/k6/{{.SCENARIO}}.yaml'
+      - '{{.KC}} apply -f k8s/k6/{{.SCENARIO}}.yaml'
+      - 'echo "started k6-{{.SCENARIO}}. Follow it with: task k6:logs SCENARIO={{.SCENARIO}}"'
+
+  k6:logs:
+    desc: Follow a scenario's output until it finishes (retries while the pod is starting)
+    requires:
+      vars: [SCENARIO]
+    cmds:
+      - |
+        for i in $(seq 1 20); do
+          if {{.KC}} -n k6 logs -f job/k6-{{.SCENARIO}}; then exit 0; fi
+          sleep 3
+        done
+        exit 1
+
+  k6:stop:
+    desc: Stop a scenario - deletes its Job, pod and ConfigMap
+    requires:
+      vars: [SCENARIO]
+    cmds:
+      - '{{.KC}} delete --ignore-not-found -f k8s/k6/{{.SCENARIO}}.yaml'
+
+  # ---------------------------------------------------------------- demo (no cluster needed)
+
+  demo:
+    desc: "Whole incident flow through n8n and Postgres with Alertmanager fixtures and a signed /investigate. Remove its data with:  task demo -- clean"
+    cmds:
+      - bash tests/demo.sh {{.CLI_ARGS}}
+
+  # ---------------------------------------------------------------- AI
+
   ai:sync:
     desc: Copy ai/prompts/diagnose-v1.txt into the Code-node snippet that sends it (then paste that snippet into 04 ai-analyze)
     silent: true
