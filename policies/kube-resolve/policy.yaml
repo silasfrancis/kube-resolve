@@ -8,7 +8,7 @@
 # Dry-run: the whole flow runs, the action is recorded, but nothing is sent to the cluster.
 # Keep it on until you have watched a few incidents go through.
 dry_run:
-  enabled: true
+  enabled: false
 
 kill_switch:
   enabled: false

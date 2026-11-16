@@ -62,7 +62,7 @@
             "revision": 1,
             "created": "2026-10-25T08:00:00Z",
             "images": [
-              "kube-resolve/chaos-app:1.0.0"
+              "silasfrancis/chaos-app:1.0.2"
             ],
             "replicas": 1,
             "ready": 1
@@ -214,7 +214,7 @@
             "code": "recent_rollout",
             "category": "deployment",
             "strength": "strong",
-            "detail": "revision 2 was created 5 min before the incident; image changed from kube-resolve/chaos-app:1.0.0 to kube-resolve/chaos-app:1.1.0-faulty",
+            "detail": "revision 2 was created 5 min before the incident; image changed from silasfrancis/chaos-app:1.0.2 to kube-resolve/chaos-app:1.1.0-faulty",
             "refs": [
               "replicasets:chaos-app"
             ]

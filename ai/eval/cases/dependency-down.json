@@ -33,7 +33,7 @@
         "containers": [
           {
             "name": "app",
-            "image": "kube-resolve/chaos-app:1.0.0",
+            "image": "silasfrancis/chaos-app:1.0.2",
             "resources": {
               "limits": {
                 "memory": "64Mi"
@@ -47,7 +47,7 @@
         "containerStatuses": [
           {
             "name": "app",
-            "image": "kube-resolve/chaos-app:1.0.0",
+            "image": "silasfrancis/chaos-app:1.0.2",
             "ready": false,
             "restartCount": 6,
             "state": {
@@ -198,7 +198,7 @@
         "unavailable": 1,
         "strategy": "RollingUpdate",
         "images": [
-          "kube-resolve/chaos-app:1.0.0"
+          "silasfrancis/chaos-app:1.0.2"
         ],
         "conditions": [
           {
@@ -221,7 +221,7 @@
             "revision": 1,
             "created": "2026-10-25T08:00:00Z",
             "images": [
-              "kube-resolve/chaos-app:1.0.0"
+              "silasfrancis/chaos-app:1.0.2"
             ],
             "replicas": 2,
             "ready": 1

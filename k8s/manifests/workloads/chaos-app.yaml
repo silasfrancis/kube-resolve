@@ -27,11 +27,13 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: chaos-app
-          image: kube-resolve/chaos-app:1.0.0
+          image: silasfrancis/chaos-app:1.0.2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

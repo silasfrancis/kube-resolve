@@ -10,7 +10,7 @@ metadata:
   labels:
     app.kubernetes.io/part-of: kube-resolve
 spec:
-  storageClassName: does-not-exist      # on purpose: no such class, so the claim never binds
+  storageClassName: does-not-exist # on purpose: no such class, so the claim never binds
   accessModes: ["ReadWriteOnce"]
   resources:
     requests:
@@ -27,7 +27,7 @@ metadata:
 spec:
   replicas: 1
   strategy:
-    type: Recreate          # a ReadWriteOnce volume cannot be mounted by two pods at once
+    type: Recreate # a ReadWriteOnce volume cannot be mounted by two pods at once
   selector:
     matchLabels:
       app.kubernetes.io/name: chaos-app-pvc
@@ -39,12 +39,14 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
         fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: chaos-app
-          image: kube-resolve/chaos-app:1.0.0
+          image: silasfrancis/chaos-app:1.0.2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

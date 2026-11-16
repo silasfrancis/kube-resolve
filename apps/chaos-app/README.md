@@ -31,7 +31,7 @@ One source, two builds. `--build-arg FAULTY=true` makes `/healthz` fail and logs
 `required upstream config missing: UPSTREAM_URL is not set`, so the evidence has a real cause for
 Gemini to find. Rolling it out gives unavailable replicas and a failed rollout (`progressDeadlineSeconds: 60`).
 
-- Good: `kube-resolve/chaos-app:1.0.0`
+- Good: `silasfrancis/chaos-app:1.0.2`
 - Faulty: `kube-resolve/chaos-app:1.1.0-faulty`
 
 ## Metrics

@@ -32,7 +32,7 @@
         "containers": [
           {
             "name": "app",
-            "image": "kube-resolve/chaos-app:1.0.0",
+            "image": "silasfrancis/chaos-app:1.0.2",
             "resources": {
               "limits": {
                 "memory": "64Mi"

@@ -11,7 +11,7 @@ metadata:
     app.kubernetes.io/part-of: kube-resolve
 spec:
   replicas: 1
-  progressDeadlineSeconds: 60      # a bad rollout is reported as failed after 1 minute
+  progressDeadlineSeconds: 60 # a bad rollout is reported as failed after 1 minute
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -28,11 +28,13 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: chaos-app
-          image: kube-resolve/chaos-app:1.0.0
+          image: silasfrancis/chaos-app:1.0.2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -60,7 +62,7 @@ spec:
               memory: 32Mi
             limits:
               cpu: 250m
-              memory: 64Mi          # small on purpose, so /leak ends in OOMKilled quickly
+              memory: 64Mi # small on purpose, so /leak ends in OOMKilled quickly
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
