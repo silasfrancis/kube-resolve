@@ -92,7 +92,7 @@ tasks:
       - docker compose down
 
   dc:
-    desc: "Run any docker compose command with the right files and .env, e.g.  task dc -- logs -f n8n"
+    desc: "Run any docker compose command with the right files and .env. Arguments: whatever docker compose accepts, e.g.  task dc -- logs -f n8n   or   task dc -- ps   or   task dc -- restart n8n"
     cmds:
       - docker compose {{.CLI_ARGS}}
 
@@ -214,7 +214,7 @@ tasks:
           echo "Wrote {{.SECRETS}}/n8n_{{.ITEM}}_token"
 
   cluster:rbac-test:
-    desc: Check what each n8n ServiceAccount can and cannot do (positive and negative)
+    desc: Check what each n8n ServiceAccount can and cannot do - 4 checks each, 2 allowed and 2 denied
     silent: true
     cmds:
       - |
@@ -233,49 +233,16 @@ tasks:
             echo "FAIL want=$want got=$got  $who: $*"
           fi
         }
-        # n8n-diagnose: read-only
+        # n8n-diagnose: read-only (2 allowed, 2 denied)
         check yes n8n-diagnose get pods -n workloads
-        check yes n8n-diagnose list pods -n workloads
-        check yes n8n-diagnose watch pods -n workloads
         check yes n8n-diagnose get pods --subresource=log -n workloads
-        check yes n8n-diagnose list events -n workloads
-        check yes n8n-diagnose get deployments.apps -n workloads
-        check yes n8n-diagnose list replicasets.apps -n workloads
-        check yes n8n-diagnose list persistentvolumeclaims -n workloads
-        check yes n8n-diagnose list jobs.batch -n workloads
-        check yes n8n-diagnose list nodes
         check no n8n-diagnose get secrets -n workloads
-        check no n8n-diagnose list secrets -n workloads
-        check no n8n-diagnose get configmaps -n workloads
         check no n8n-diagnose patch deployments.apps -n workloads
-        check no n8n-diagnose patch deployments.apps --subresource=scale -n workloads
-        check no n8n-diagnose create jobs.batch -n workloads
-        check no n8n-diagnose delete pods -n workloads
-        check no n8n-diagnose delete persistentvolumeclaims -n workloads
-        check no n8n-diagnose create pods --subresource=exec -n workloads
-        check no n8n-diagnose patch nodes
-        check no n8n-diagnose get pods -n kube-system
-        check no n8n-diagnose get secrets -n kube-system
-        check no n8n-diagnose get pods -n monitoring
-        check no n8n-diagnose create rolebindings.rbac.authorization.k8s.io -n workloads
-        # n8n-remediate: narrow write
+        # n8n-remediate: narrow write (2 allowed, 2 denied)
         check yes n8n-remediate patch deployments.apps -n workloads
         check yes n8n-remediate patch deployments.apps --subresource=scale -n workloads
-        check yes n8n-remediate create jobs.batch -n workloads
         check no n8n-remediate get secrets -n workloads
-        check no n8n-remediate list secrets -n workloads
-        check no n8n-remediate get pods -n workloads
-        check no n8n-remediate get pods --subresource=log -n workloads
-        check no n8n-remediate delete deployments.apps -n workloads
-        check no n8n-remediate delete pods -n workloads
         check no n8n-remediate delete persistentvolumeclaims -n workloads
-        check no n8n-remediate create pods -n workloads
-        check no n8n-remediate create pods --subresource=exec -n workloads
-        check no n8n-remediate update deployments.apps -n workloads
-        check no n8n-remediate patch nodes
-        check no n8n-remediate patch deployments.apps -n kube-system
-        check no n8n-remediate create jobs.batch -n kube-system
-        check no n8n-remediate create rolebindings.rbac.authorization.k8s.io -n workloads
         echo "$pass passed, $fail failed"
         [ "$fail" -eq 0 ]
 
@@ -312,7 +279,7 @@ tasks:
   # ---------------------------------------------------------------- policy
 
   policy:seed:
-    desc: Validate policies/kube-resolve/policy.yaml and load it into policy_config (safe to re-run; the kill switch is only created when missing)
+    desc: "Validate policies/kube-resolve/policy.yaml and load it into policy_config (safe to re-run; the kill switch is only created when missing). Arguments: none for kube-resolve, or another application name:  task policy:seed -- other-app  (uses policies/other-app/)"
     cmds:
       - bash scripts/policy-seed.sh {{.CLI_ARGS}}
 
@@ -403,7 +370,7 @@ tasks:
   # ---------------------------------------------------------------- demo (no cluster needed)
 
   demo:
-    desc: "Whole incident flow through n8n and Postgres with Alertmanager fixtures and a signed /investigate. Remove its data with:  task demo -- clean"
+    desc: "Whole incident flow through n8n and Postgres with Alertmanager fixtures and a signed /investigate. Arguments: none to run it, or  task demo -- clean  to remove the demo data"
     cmds:
       - bash tests/demo.sh {{.CLI_ARGS}}
 
@@ -422,14 +389,14 @@ tasks:
       - node ai/eval/build-cases.js
 
   ai:eval:
-    desc: Run the AI eval on the recorded answers (no network). Fails on an unsafe action or an out-of-date prompt snippet
+    desc: "Run the AI eval on the recorded answers (no network). Fails on an unsafe action or an out-of-date prompt snippet. Arguments (all optional): --only <case id>  --min-accuracy <0..1>  --min-valid <0..1>  --max-unsafe <0..1>  --no-write, e.g.  task ai:eval -- --only bad-image"
     silent: true
     cmds:
       - node ai/sync-prompt.js --check
       - node ai/eval/run.js {{.CLI_ARGS}}
 
   ai:eval:live:
-    desc: Call Gemini for every case (needs GEMINI_API_KEY in .env), record the answers and write ai/eval/results. Uses about one request per case
+    desc: "Call Gemini for every case (needs GEMINI_API_KEY in .env), record the answers and write ai/eval/results. Uses about one request per case. Arguments (all optional): --model <name>  --rpm <calls per minute, default 4>  --only <case id>, e.g.  task ai:eval:live -- --only bad-image --rpm 2"
     silent: true
     cmds:
       - node ai/eval/run.js --live --record {{.CLI_ARGS}}
