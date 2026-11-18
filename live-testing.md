@@ -22,6 +22,7 @@ Facts the stages rely on:
 - [ ] The image names in `k8s/manifests/workloads/*.yaml` are set to the images CI pushed.
 - [ ] `policies/kube-resolve/policy.yaml` has `dry_run: enabled: true`. Keep it on until Stage 6.
 - [ ] Every workflow in n8n is published (not only saved) and has `10 error-handler` as its Error Workflow (except `10` itself).
+- [ ] The thread migration is applied (`task db:migrate`) and `18-thread-sync` is built and published (`workflows/specs/10-thread-sync.md`).
 - [ ] The `incident-store-fail` credential is not attached to any node. Today `08-remediate-rollback` still uses it.
 - [ ] The Slack channel and the n8n editor are open where you can see them.
 
@@ -42,7 +43,7 @@ If steps 4 to 6 report that `nslookup` or `wget` does not exist in the n8n image
 ## Stage 2: policy and the demo (no cluster scenario)
 1. `task policy:seed` ends without a validation error.
 2. `task demo` runs the whole flow with Alertmanager fixtures and a signed `/investigate`. Slack messages arrive and the checks pass.
-3. `task demo -- clean` removes the demo data.
+3. The demo incident's Slack thread shows its steps. `task demo -- clean` removes the demo data.
 
 ## Stage 3: the baseline workload and k6
 1. `task workload:up`, then `task status`. Wait until `chaos-app` is Running and Ready.
@@ -69,6 +70,7 @@ What to check in each:
 - Slack shows the observed evidence and the AI hypothesis in separate sections.
 - The AI category fits the scenario. A `config` or `resource` category on a crash blocks the restart.
 - The action row exists with `dry_run = true`.
+- The Slack thread under the alert tells the same story, in order: investigation, evidence, AI, decision, approval, action, verification, final status.
 
 Notes:
 - The k6 scenarios `errors`, `latency` and `fulldisk` have **no matching alert rule**: expect load and numbers, no incident.
@@ -78,7 +80,7 @@ Notes:
 ## Stage 5: the approval flow
 Use an incident that needs approval (bad rollout or CPU):
 1. Approve as an approver. The incident should reach `remediating`, then `verifying`, then `resolved` or `escalated` (in dry run it returns to `analyzed`).
-2. Click Approve from a Slack account that is not on the approver list: it must be refused.
+2. Click Approve from a Slack account that is not on the approver list: it must be refused, and the thread says who tried and why it was refused.
 3. Let one approval expire (30 minutes): `11 escalation-timer` escalates it.
 4. Click Reject on another: the approval is `rejected` and the incident returns to `analyzed`.
 

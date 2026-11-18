@@ -31,11 +31,32 @@ One source, two builds. `--build-arg FAULTY=true` makes `/healthz` fail and logs
 `required upstream config missing: UPSTREAM_URL is not set`, so the evidence has a real cause for
 Gemini to find. Rolling it out gives unavailable replicas and a failed rollout (`progressDeadlineSeconds: 60`).
 
-- Good: `silasfrancis/chaos-app:1.0.2`
+- Good: `kube-resolve/chaos-app:1.0.0`
 - Faulty: `kube-resolve/chaos-app:1.1.0-faulty`
 
 ## Metrics
 
 `chaosapp_http_requests_total{path,code}`, `chaosapp_http_request_duration_seconds` (histogram, by path),
 `chaosapp_leaked_bytes`, `chaosapp_config_error_rate`, `chaosapp_config_slow_ms`, `chaosapp_info{version,faulty}`,
-`go_goroutines`, `go_memstats_alloc_bytes`. Scraped through the ServiceMonitor in `manifests/chaos-app.yaml`.
+`go_goroutines`, `go_memstats_alloc_bytes`. Scraped through the ServiceMonitor in `k8s/manifests/workloads/chaos-app.yaml`.
+
+## Build and run
+
+The image is built by CI (`.github/workflows/chaos-app.yaml`, see `docs/ci-chaos-app.md`). The manifests are in `k8s/manifests/workloads/`
+and are applied with the root Taskfile (`task workload:up NAME=<manifest>`, `task workload:down NAME=<manifest>`). Load scenarios are in `k6/`
+(`task k6:run SCENARIO=<scenario>`). See `docs/live-testing.md`.
+
+## Manifests
+
+- `k8s/manifests/workloads/chaos-app.yaml`: Deployment (2 replicas, 64Mi memory limit so `/leak` ends in OOMKilled,
+  250m CPU limit for scaling tests), Service, ServiceMonitor. Label `app.kubernetes.io/name: chaos-app`
+  (Alloy turns it into the `app` log label).
+- `k8s/manifests/workloads/chaos-app-pvc.yaml`: PVC (default StorageClass) plus a single-replica Deployment (`Recreate`) named `chaos-app-pvc`. For bound and Pending PVC scenarios; on kind the size is not enforced.
+- `k8s/manifests/workloads/chaos-app-fulldisk.yaml`: `chaos-app-fulldisk` with a 100Mi `emptyDir` `sizeLimit`; `/fill` past it gets the pod evicted (not tested on kind).
+- Both live in the `workloads` namespace, which `n8n-diagnose` and `n8n-remediate` already cover.
+
+## Not done yet
+
+- podinfo in `k8s/workloads/podinfo.yaml` is untouched. Once chaos-app works, remove it from the cluster with
+  `kubectl --context kind-kube-resolve -n workloads delete deployment,service podinfo`.
+- Scenario manifests (bad image tag, missing secret, unbound PVC, and so on) belong to Phase 9 in `chaos/`.

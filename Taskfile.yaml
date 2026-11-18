@@ -2,8 +2,9 @@
 # Settings come from .env in this folder (cp .env.example .env). Install task with scripts/install-tools.sh.
 #
 # RUN ORDER, start to finish (on the VM):
-#   1. task stack:up                 platform: n8n, Postgres, cloudflared (+ the kind link once the cluster exists)
-#   2. task cluster:up               cluster: kind, observability, namespaces, RBAC (then task cluster:netpol when you want the NetworkPolicies)
+#   1. task cluster:up               cluster: kind, observability, namespaces, RBAC (then task cluster:netpol when you want the NetworkPolicies)
+#   2. task stack:up                 platform: n8n, Postgres, cloudflared. n8n joins the kind network only when the cluster already exists,
+#                                    so if the stack was started first, run task stack:up again after cluster:up
 #   3. task policy:seed              load policies/kube-resolve/policy.yaml into the incident store (after every policy edit)
 #   4. build/publish the workflows in the n8n UI, then check the plumbing:  task cluster:api-check
 #   5. task demo                     whole flow through n8n and Postgres, no cluster needed (dry run)
@@ -101,6 +102,11 @@ tasks:
     silent: true
     cmds:
       - echo "export COMPOSE_FILE={{.COMPOSE_FILES}} COMPOSE_ENV_FILES={{.ROOT_DIR}}/.env"
+
+  db:migrate:
+    desc: Apply new migrations from db/migrations (runs the one-shot migrate service; safe to re-run, applied ones are skipped)
+    cmds:
+      - docker compose run --rm migrate
 
   db:backup:
     desc: Dump the incident store and n8n databases to backups/ (keeps the newest 7 of each)

@@ -56,7 +56,7 @@ actions:
     max_change_age_minutes: 60
     blocked_categories: [app_error, config, resource, storage, scheduling]
 
-# Which action is proposed for which alert type until the AI proposes one (Phase 6). Missing or `none` = notify only.
+# Which action is proposed for which alert type until the AI proposes one. Missing or `none` = notify only.
 alert_actions:
   CrashLoopBackOff: restart
   ImagePullBackOff: rollback

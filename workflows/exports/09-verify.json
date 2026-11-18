@@ -128,8 +128,8 @@
       "name": "Get deployment",
       "credentials": {
         "httpHeaderAuth": {
-          "id": "a7pwDKDDoxCiDfZ5",
-          "name": "k8s-remediate"
+          "id": "kB7GQ6890bcdb0nu",
+          "name": "k8s-diagnose"
         }
       }
     },
@@ -531,7 +531,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "e9914d80-19d3-43dc-a07a-4b4adf9a791f",
+  "versionId": "c685dcba-d872-4fba-a76d-a5298ae3b371",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
