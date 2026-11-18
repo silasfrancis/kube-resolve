@@ -205,7 +205,7 @@
                 "conditions": [
                   {
                     "leftValue": "={{ $json.state }}",
-                    "rightValue": "recovered ",
+                    "rightValue": "recovered",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
@@ -485,6 +485,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -531,7 +538,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "c685dcba-d872-4fba-a76d-a5298ae3b371",
+  "versionId": "bd9e3dbc-a81d-46da-a92e-83c8f0bdb918",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"

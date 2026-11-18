@@ -64,7 +64,7 @@ function describe(e) {
       const until = d.expires_at ? ` Approval is open until ${at(d.expires_at)}.` : '';
       return { icon: ':hourglass_flowing_sand:', text: `Approval requested for *${act}*.${until} Use the buttons on the first message.` };
     }
-    if (to === 'escalated') return { icon: ':rotating_light:', text: `*Escalated*: ${esc(d.reason || 'no reason recorded')}. A person must act.`, broadcast: true };
+    if (to === 'escalated') return { icon: ':rotating_light:', text: `*Escalated*: ${esc(SKIP[d.reason] || d.reason || 'no reason recorded')}. A person must act.`, broadcast: true };
     if (to === 'resolved') return { icon: ':white_check_mark:', text: `*Resolved*: ${esc(d.reason || 'recovered')}.` };
     if (to === 'new' && e.from_status === 'resolved') return { icon: ':repeat:', text: `*Reopened*: ${esc(d.reason || 'the problem came back')}.` };
     if (to === 'new' && !e.from_status) return { icon: ':bell:', text: `Incident opened${d.summary ? `: ${esc(cut(d.summary, 160))}` : ''}.` };
