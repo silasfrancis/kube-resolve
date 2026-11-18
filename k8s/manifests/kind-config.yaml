@@ -1,5 +1,4 @@
 # kind cluster for kube-resolve: one control plane and two workers.
-# The cluster name and the certSAN below must stay in sync with KR_CLUSTER_NAME in scripts/kind-env.sh.
 # n8n runs outside the cluster, on the same Docker network ("kind"), and reaches the API server
 # by the control-plane container name, so that name must be a SAN of the API server certificate.
 # Trim to a single worker if the VM is short on RAM.

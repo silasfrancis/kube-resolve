@@ -1,5 +1,4 @@
 # Stateless chaos-app: the target of the restart, scale and rollback actions.
-# Image is loaded into kind (task -t apps/chaos-app/Taskfile.yaml load), never pulled.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

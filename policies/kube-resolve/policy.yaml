@@ -1,7 +1,5 @@
 # Remediation policy. Git-managed: reviewed in pull requests, validated in CI, loaded into the policy_config table
 # by `bash scripts/policy-seed.sh`. n8n reads the table (workflow 13 config); workflows never write it.
-# Every top-level key below becomes one row. `kill_switch` is the exception: it is only created when missing,
-# so re-seeding never turns a kill switch that an operator switched on back off (see scripts/kill-switch.sh).
 #
 # The AI recommends, this file decides. Anything not allowed here is never done, whatever the AI says.
 
