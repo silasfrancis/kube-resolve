@@ -194,8 +194,8 @@
       "name": "Due rotations",
       "credentials": {
         "postgres": {
-          "id": "3dmJsq1mXHkC431s",
-          "name": "incident-store-fail"
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
         }
       }
     },
@@ -457,7 +457,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "4e0de8d2-bada-4931-96c3-a27711803424",
+  "versionId": "0b47ff5d-8f12-4fb3-ad01-9b4fd365ca2e",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
