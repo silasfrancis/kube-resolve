@@ -28,7 +28,8 @@ c AS (
 )
 SELECT c.id, c.incident_id, c.occurred_at, c.event_type, c.actor_type, c.actor, c.from_status, c.to_status, c.detail,
        i.slack_channel, i.slack_message_ts, i.namespace, i.workload, i.alert_type,
-       a.validation_errors AS ai_errors          -- why an AI answer was invalid (only for the ai-analyze row)
+       a.validation_errors AS ai_errors,         -- why an AI answer was invalid (only for the ai-analyze row)
+       a.output AS ai_output                      -- the validated AI answer (diagnosis, reasoning_summary, evidence_refs), already redacted
 FROM c
 JOIN incidents i ON i.id = c.incident_id
 LEFT JOIN ai_analyses a ON a.id = (c.detail->>'analysis_id')::bigint

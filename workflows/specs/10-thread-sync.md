@@ -39,7 +39,7 @@ If the Slack post fails, `Mark posted` does not run for that incident. Its rows 
 | `state_change` to `resolved` | resolved, with the reason |
 | `state_change` `resolved` to `new` | reopened |
 | `outcome` diagnose | evidence collected, and what could not be collected |
-| `outcome` ai-analyze | the AI hypothesis, or that its answer could not be used |
+| `outcome` ai-analyze | the AI hypothesis with its own words: what it thinks is wrong, why, and the evidence it cites (quoted, shortened); or that its answer could not be used, with the validator's reason |
 | `decision` from `05 policy` | the decision with its reasons; for no action, the next step is a person |
 | `decision` by a person | approved, rejected, or refused (not on the approver list, already decided, expired, ...) |
 | `action` | requested, started, refused (with the reason in words), finished, failed |

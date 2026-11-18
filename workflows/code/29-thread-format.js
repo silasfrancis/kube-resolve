@@ -82,7 +82,14 @@ function describe(e) {
     if (d.step === 'ai-analyze') {
       if (d.status === 'valid') {
         const prop = d.proposed_action && d.proposed_action !== 'none' ? `suggests *${esc(d.proposed_action)}*` : 'suggests no action';
-        return { icon: ':brain:', text: `AI analysis (a hypothesis, not a fact): category *${esc(d.category || 'unknown')}*, ${esc(d.confidence || '?')} confidence, ${prop}.` };
+        let t = `AI analysis (a hypothesis, not a fact): category *${esc(d.category || 'unknown')}*, ${esc(d.confidence || '?')} confidence, ${prop}.`;
+        // the AI's own explanation, so the hypothesis can be judged: quoted, shortened, and marked as the AI's words
+        const o = e.ai_output && typeof e.ai_output === 'object' ? e.ai_output : null;
+        const one = (v, n) => esc(cut(String(v || '').replace(/\s+/g, ' ').trim(), n));
+        if (o && o.diagnosis) t += `\n> *What the AI thinks is wrong:* ${one(o.diagnosis, 500)}`;
+        if (o && o.reasoning_summary) t += `\n> *Why it thinks so:* ${one(o.reasoning_summary, 700)}`;
+        if (o && Array.isArray(o.evidence_refs) && o.evidence_refs.length) t += `\n> _Evidence it cites: ${esc(o.evidence_refs.slice(0, 12).join(', '))}_`;
+        return { icon: ':brain:', text: t };
       }
       // the validator's own errors: an array of {code, field, detail}, or {errors: [...], raw} when the answer was not JSON
       const errs = Array.isArray(e.ai_errors) ? e.ai_errors : (e.ai_errors && Array.isArray(e.ai_errors.errors) ? e.ai_errors.errors : []);
