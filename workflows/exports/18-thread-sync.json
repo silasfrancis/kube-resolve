@@ -1,0 +1,273 @@
+{
+  "name": "18-thread-sync",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        -96
+      ],
+      "id": "abe0f5d7-df8b-4a91-a074-dfdfded12b2b",
+      "name": "Every 15 seconds"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 18 thread-sync, node \"Claim events\". No parameters.\n-- Takes the timeline rows that are not in Slack yet and returns them with the incident's Slack channel and message ts.\n--   * only incidents whose first (alert) message exists: earlier rows wait and are posted, in order, right after it\n--   * 'notification' rows are not posted (they record that a Slack message was sent)\n--   * a row is claimed for 2 minutes (slack_claimed_at); if the post fails it is retried after that, at most 5 times\n--   * FOR UPDATE SKIP LOCKED: two overlapping runs never take the same row\n-- At most 40 rows per run. Returns one row per event, oldest first.\nWITH due AS (\n  SELECT e.id\n  FROM incident_events e\n  JOIN incidents i ON i.id = e.incident_id\n  WHERE e.slack_posted_at IS NULL\n    AND e.event_type <> 'notification'\n    AND e.slack_attempts < 5\n    AND (e.slack_claimed_at IS NULL OR e.slack_claimed_at < now() - interval '2 minutes')\n    AND i.slack_message_ts IS NOT NULL\n    AND i.slack_channel IS NOT NULL\n  ORDER BY e.id\n  LIMIT 40\n  FOR UPDATE OF e SKIP LOCKED\n),\nc AS (\n  UPDATE incident_events e\n  SET slack_claimed_at = now(), slack_attempts = e.slack_attempts + 1\n  FROM due\n  WHERE e.id = due.id\n  RETURNING e.id, e.incident_id, e.occurred_at, e.event_type, e.actor_type, e.actor, e.from_status, e.to_status, e.detail\n)\nSELECT c.id, c.incident_id, c.occurred_at, c.event_type, c.actor_type, c.actor, c.from_status, c.to_status, c.detail,\n       i.slack_channel, i.slack_message_ts, i.namespace, i.workload, i.alert_type\nFROM c\nJOIN incidents i ON i.id = c.incident_id\nORDER BY c.id;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        -96
+      ],
+      "id": "d83b804e-1c65-47ec-af3d-594d88ee554b",
+      "name": "Claim events",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node \"Format thread replies\"  |  Mode: Run Once for All Items  |  Language: JavaScript\n// Input : the rows from the Postgres \"Claim events\" node (sql/thread-claim.sql), one item per timeline event.\n// Output: one item per incident: { incident_id, channel, thread_ts, text, event_ids, broadcast }.\n// Turns the timeline of each incident into plain sentences for its Slack thread. Several new events of one incident\n// become one reply. Nothing here decides anything: every sentence is a rewording of a row that already exists.\n// `broadcast` is true when a reply is something a person must act on (escalated, action failed); the Slack node\n// ignores it unless you wire it to \"also send to the channel\".\n\nconst esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst cut = (v, n) => { const s = String(v ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };\nconst words = (code) => String(code || '').replace(/_/g, ' ');\nconst at = (iso) => {\n  const t = new Date(iso);\n  const unix = Math.floor(t.getTime() / 1000);\n  return `<!date^${unix}^{time_secs}|${t.toISOString().slice(11, 19)} UTC>`;\n};\nconst mins = (secs) => (secs == null || isNaN(secs) ? null : Math.max(1, Math.round(Number(secs) / 60)));\nconst mention = (id) => (/^[UW][A-Z0-9]+$/.test(String(id || '')) ? `<@${id}>` : esc(id || 'someone'));\n\n// why an action was refused, in words (action-request.sql skipped_reason)\nconst SKIP = {\n  not_allowlisted: 'this workload is not on the allowlist',\n  action_disabled: 'this action is switched off in the policy',\n  kill_switch: 'the kill switch is on',\n  max_attempts: 'the maximum number of attempts was reached',\n  cooldown: 'the cooldown after the last action has not passed',\n  incident_not_open: 'the incident is no longer open',\n  approval_invalid: 'the approval is missing, expired or already used',\n  bad_params: 'the action parameters are not valid',\n  no_previous_revision: 'there is no earlier revision to roll back to',\n  rollout_too_old: 'the current revision is older than the policy allows, so it is probably not a bad rollout',\n  no_scale_change: 'the replica count would not change',\n  replicas_out_of_bounds: 'the new replica count is outside the allowed range',\n  step_too_large: 'the change is larger than one step',\n};\n// why a person's click was refused (approval-decide.sql refused_reason)\nconst REFUSED = {\n  not_authorized: 'is not on the approver list',\n  already_decided: 'clicked, but the approval was already decided',\n  expired: 'clicked, but the approval had expired',\n  incident_not_waiting: 'clicked, but the incident is not waiting for approval',\n  unknown_approval: 'clicked an approval that does not exist',\n  bad_decision: 'sent a decision that is not valid',\n};\nconst checkNames = (checks) => {\n  if (!checks || typeof checks !== 'object') return [];\n  return Object.entries(checks).filter(([, v]) => v === false).map(([k]) => words(k));\n};\n\n// one timeline event -> { icon, text, broadcast? } or null (nothing to say)\nfunction describe(e) {\n  const d = e.detail || {};\n  const act = d.action_type ? esc(d.action_type) : 'action';\n\n  if (e.event_type === 'alert_update') {\n    if (d.alert_status === 'resolved') return { icon: ':white_check_mark:', text: 'Alertmanager reports the alert has cleared.' };\n    return { icon: ':bell:', text: `The alert is still firing${d.summary ? `: ${esc(cut(d.summary, 160))}` : ''}.` };\n  }\n\n  if (e.event_type === 'state_change') {\n    const to = e.to_status;\n    if (to === 'investigating') return { icon: ':mag:', text: 'Investigation started: collecting evidence from Kubernetes, Prometheus and Loki.' };\n    if (to === 'awaiting_approval') {\n      const until = d.expires_at ? ` Approval is open until ${at(d.expires_at)}.` : '';\n      return { icon: ':hourglass_flowing_sand:', text: `Approval requested for *${act}*.${until} Use the buttons on the first message.` };\n    }\n    if (to === 'escalated') return { icon: ':rotating_light:', text: `*Escalated*: ${esc(d.reason || 'no reason recorded')}. A person must act.`, broadcast: true };\n    if (to === 'resolved') return { icon: ':white_check_mark:', text: `*Resolved*: ${esc(d.reason || 'recovered')}.` };\n    if (to === 'new' && e.from_status === 'resolved') return { icon: ':repeat:', text: `*Reopened*: ${esc(d.reason || 'the problem came back')}.` };\n    if (to === 'new' && !e.from_status) return { icon: ':bell:', text: `Incident opened${d.summary ? `: ${esc(cut(d.summary, 160))}` : ''}.` };\n    return { icon: ':arrow_right:', text: `Status changed: ${esc(e.from_status || '-')} → ${esc(to || '-')}${d.reason ? ` (${esc(d.reason)})` : ''}.` };\n  }\n\n  if (e.event_type === 'outcome') {\n    if (d.step === 'diagnose') {\n      const kinds = Array.isArray(d.kinds) ? [...new Set(d.kinds)] : [];\n      const errs = [].concat(d.collection_errors || d.errors || []).filter(Boolean);\n      let t = `Evidence collected${kinds.length ? ` (${esc(kinds.join(', '))})` : ''}.`;\n      if (errs.length) t += ` :warning: Could not collect: ${esc(cut(errs.map((x) => (typeof x === 'string' ? x : x.source || x.kind || JSON.stringify(x))).join('; '), 200))}.`;\n      return { icon: ':microscope:', text: t };\n    }\n    if (d.step === 'ai-analyze') {\n      if (d.status === 'valid') {\n        const prop = d.proposed_action && d.proposed_action !== 'none' ? `suggests *${esc(d.proposed_action)}*` : 'suggests no action';\n        return { icon: ':brain:', text: `AI analysis (a hypothesis, not a fact): category *${esc(d.category || 'unknown')}*, ${esc(d.confidence || '?')} confidence, ${prop}.` };\n      }\n      return { icon: ':warning:', text: `The AI answer could not be used (${esc(d.status || 'invalid')}${d.reason ? `: ${esc(cut(d.reason, 160))}` : ''}). The decision below rests on the deterministic findings only.` };\n    }\n    if (d.step === 'verify') {\n      const m = mins(d.elapsed_seconds);\n      const took = m ? ` after ${m} min` : '';\n      if (e.to_status === 'resolved') return { icon: ':white_check_mark:', text: `*Recovered*${took}: the action took effect, pods are Ready and the alert cleared. Incident resolved.` };\n      const bad = checkNames(d.checks);\n      return { icon: ':x:', text: `*Not recovered*${took}${d.reason ? ` (${esc(words(d.reason))})` : ''}${bad.length ? `; failed checks: ${esc(bad.join(', '))}` : ''}. Escalated: a person must act.`, broadcast: true };\n    }\n    return null;\n  }\n\n  if (e.event_type === 'decision') {\n    // 07 approval-callback: a person clicked\n    if (e.actor_type === 'human' || d.attempted || d.refused_reason) {\n      const who = mention(d.user || e.actor);\n      if (d.refused_reason) return { icon: ':no_entry:', text: `${who} ${esc(REFUSED[d.refused_reason] || words(d.refused_reason))} (tried to ${esc(d.attempted || 'decide')} *${act}*). Nothing was changed.` };\n      if (d.result === 'approved') return { icon: ':ok_hand:', text: `${who} *approved* ${act}.` };\n      if (d.result === 'rejected') return { icon: ':raised_hand:', text: `${who} *rejected* ${act}. No automatic action will run; a person decides what to do.` };\n    }\n    if (d.refused_reason === 'expired' || d.result === 'expired') return { icon: ':alarm_clock:', text: `The approval for *${act}* expired without a decision.` };\n    // 05 policy\n    if (d.decision) {\n      const reasons = [].concat(d.reasons || []).map((r) => r.detail || words(r.code)).filter(Boolean);\n      const why = reasons.length ? ` Why: ${esc(cut(reasons.join('; '), 300))}.` : '';\n      const dry = d.dry_run ? ' (dry run: nothing will be changed)' : '';\n      if (d.decision === 'auto_remediate') return { icon: ':gear:', text: `Policy decision: run *${esc(d.action || d.proposed_action)}* automatically${dry}.` };\n      if (d.decision === 'needs_approval') return { icon: ':raising_hand:', text: `Policy decision: *${esc(d.action || d.proposed_action)}* needs a person's approval${dry}.${why}` };\n      if (d.decision === 'escalate') return { icon: ':rotating_light:', text: `Policy decision: *escalate*.${why} A person must act.`, broadcast: true };\n      return { icon: ':information_source:', text: `Policy decision: *no automatic action*.${why} Next: a person investigates (see the runbook for this alert type).` };\n    }\n    return null;\n  }\n\n  if (e.event_type === 'action') {\n    const dry = d.dry_run ? ' (dry run: nothing was changed)' : '';\n    if (d.status === 'skipped') return { icon: ':no_entry_sign:', text: `*${act}* was refused: ${esc(SKIP[d.skipped_reason] || words(d.skipped_reason))}. Nothing was changed.` };\n    if (d.status === 'executing') return { icon: ':hammer_and_wrench:', text: d.dry_run ? `*${act}* requested${dry}.` : `*${act}* started. Verifying next.` };\n    if (d.status === 'succeeded') return { icon: ':white_check_mark:', text: d.dry_run ? `*${act}* finished${dry}.` : `*${act}* was sent to Kubernetes. Waiting to see if it worked.` };\n    if (d.status === 'failed') {\n      const r = d.result || {};\n      return { icon: ':x:', text: `*${act}* failed${dry}: ${esc(cut(r.error || r.message || JSON.stringify(r), 200))}. A person must act.`, broadcast: !d.dry_run };\n    }\n    return null;\n  }\n\n  if (e.event_type === 'error') {\n    const where = d.step || d.workflow || e.actor;\n    const exec = d.execution_id ? ` (execution ${esc(d.execution_id)})` : '';\n    return { icon: ':warning:', text: `Error in *${esc(where)}*${exec}: ${esc(cut(d.message || 'no message', 300))}. Check the execution in n8n.` };\n  }\n  return null;\n}\n\nconst byIncident = new Map();\nfor (const it of $input.all()) {\n  const e = it.json;\n  if (!byIncident.has(e.incident_id)) byIncident.set(e.incident_id, []);\n  byIncident.get(e.incident_id).push(e);\n}\n\nconst out = [];\nfor (const [incident_id, events] of byIncident) {\n  events.sort((a, b) => Number(a.id) - Number(b.id));\n  const lines = [];\n  let broadcast = false;\n  for (const e of events) {\n    const x = describe(e);\n    if (!x) continue;                     // a row with nothing to say is still marked as posted\n    lines.push(`${at(e.occurred_at)}  ${x.icon} ${x.text}`);\n    if (x.broadcast) broadcast = true;\n  }\n  const event_ids = events.map((e) => Number(e.id));\n  if (!lines.length) { out.push({ json: { incident_id, skip: true, event_ids } }); continue; }\n  out.push({\n    json: {\n      incident_id,\n      skip: false,\n      channel: events[0].slack_channel,\n      thread_ts: events[0].slack_message_ts,\n      text: cut(lines.join('\\n'), 3500),\n      event_ids,\n      broadcast,\n    },\n  });\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        -96
+      ],
+      "id": "13025ff7-eadc-495c-8b1d-92579987dc15",
+      "name": "Format thread replies"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "d1e9f29e-a7b2-44c8-8fb6-b42140c4a35f",
+              "leftValue": "={{ $json.skip }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        896,
+        -96
+      ],
+      "id": "05ab91a0-ead9-4806-8509-a5ed56767579",
+      "name": "Skip?"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('Settings').item.json.data.slack.alerts_channel_id }}",
+          "mode": "id"
+        },
+        "text": "={{ $json.text }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "thread_ts": {
+            "replyValues": {
+              "thread_ts": "={{ $json.thread_ts }}"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        1120,
+        -16
+      ],
+      "id": "8e0cc9af-5cc5-4bd5-9d6f-f025596c8eb8",
+      "name": "Post thread reply",
+      "webhookId": "8a49b4ee-29b6-4e41-a2ff-2d4c73a35270",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "bP8KxZVnvvBLCZvd",
+          "name": "KubeResolve"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "e1f37FcqpwtmT5rD",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/e1f37FcqpwtmT5rD",
+          "cachedResultName": "17-settings"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        -96
+      ],
+      "id": "0cbc3a24-f9e0-4e44-a76d-0e7ab61874e0",
+      "name": "Settings"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE incident_events\nSET slack_posted_at = now()\nWHERE id IN (SELECT jsonb_array_elements_text($1::jsonb)::bigint)\n  AND slack_posted_at IS NULL\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($('Format thread replies').item.json.event_ids)] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1344,
+        -96
+      ],
+      "id": "9f2ba6f1-595a-4968-9dac-1f92b6d1957e",
+      "name": "Mark posted",
+      "credentials": {
+        "postgres": {
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 15 seconds": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim events": {
+      "main": [
+        [
+          {
+            "node": "Format thread replies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format thread replies": {
+      "main": [
+        [
+          {
+            "node": "Skip?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip?": {
+      "main": [
+        [
+          {
+            "node": "Mark posted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post thread reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Claim events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post thread reply": {
+      "main": [
+        [
+          {
+            "node": "Mark posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "guiWygf0uhqgeoEL",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "006e34e1-72f5-4b8e-a52a-66b75b58d0ed",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
+  },
+  "nodeGroups": [],
+  "id": "NIN0GcKBqZUg5fXk",
+  "tags": []
+}

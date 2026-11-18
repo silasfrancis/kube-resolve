@@ -27,7 +27,9 @@ c AS (
   RETURNING e.id, e.incident_id, e.occurred_at, e.event_type, e.actor_type, e.actor, e.from_status, e.to_status, e.detail
 )
 SELECT c.id, c.incident_id, c.occurred_at, c.event_type, c.actor_type, c.actor, c.from_status, c.to_status, c.detail,
-       i.slack_channel, i.slack_message_ts, i.namespace, i.workload, i.alert_type
+       i.slack_channel, i.slack_message_ts, i.namespace, i.workload, i.alert_type,
+       a.validation_errors AS ai_errors          -- why an AI answer was invalid (only for the ai-analyze row)
 FROM c
 JOIN incidents i ON i.id = c.incident_id
+LEFT JOIN ai_analyses a ON a.id = (c.detail->>'analysis_id')::bigint
 ORDER BY c.id;

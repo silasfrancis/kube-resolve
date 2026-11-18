@@ -84,7 +84,10 @@ function describe(e) {
         const prop = d.proposed_action && d.proposed_action !== 'none' ? `suggests *${esc(d.proposed_action)}*` : 'suggests no action';
         return { icon: ':brain:', text: `AI analysis (a hypothesis, not a fact): category *${esc(d.category || 'unknown')}*, ${esc(d.confidence || '?')} confidence, ${prop}.` };
       }
-      return { icon: ':warning:', text: `The AI answer could not be used (${esc(d.status || 'invalid')}${d.reason ? `: ${esc(cut(d.reason, 160))}` : ''}). The decision below rests on the deterministic findings only.` };
+      // the validator's own errors: an array of {code, field, detail}, or {errors: [...], raw} when the answer was not JSON
+      const errs = Array.isArray(e.ai_errors) ? e.ai_errors : (e.ai_errors && Array.isArray(e.ai_errors.errors) ? e.ai_errors.errors : []);
+      const why = errs.slice(0, 3).map((x) => `${x.field || 'answer'}: ${x.detail || words(x.code)}`).join('; ');
+      return { icon: ':warning:', text: `The AI answer could not be used (${esc(d.status || 'invalid')}${why ? `: ${esc(cut(why, 220))}` : ''}). The decision that follows rests on the deterministic findings only.` };
     }
     if (d.step === 'verify') {
       const m = mins(d.elapsed_seconds);
