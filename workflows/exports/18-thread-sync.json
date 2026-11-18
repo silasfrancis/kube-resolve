@@ -16,7 +16,7 @@
       "typeVersion": 1.4,
       "position": [
         0,
-        -96
+        32
       ],
       "id": "abe0f5d7-df8b-4a91-a074-dfdfded12b2b",
       "name": "Every 15 seconds"
@@ -31,7 +31,7 @@
       "typeVersion": 2.8,
       "position": [
         448,
-        -96
+        128
       ],
       "id": "d83b804e-1c65-47ec-af3d-594d88ee554b",
       "name": "Claim events",
@@ -50,7 +50,7 @@
       "typeVersion": 2,
       "position": [
         672,
-        -96
+        128
       ],
       "id": "13025ff7-eadc-495c-8b1d-92579987dc15",
       "name": "Format thread replies"
@@ -84,7 +84,7 @@
       "typeVersion": 2.4,
       "position": [
         896,
-        -96
+        128
       ],
       "id": "05ab91a0-ead9-4806-8509-a5ed56767579",
       "name": "Skip?"
@@ -112,7 +112,7 @@
       "typeVersion": 2.7,
       "position": [
         1120,
-        -16
+        208
       ],
       "id": "8e0cc9af-5cc5-4bd5-9d6f-f025596c8eb8",
       "name": "Post thread reply",
@@ -148,7 +148,7 @@
       "typeVersion": 1.4,
       "position": [
         224,
-        -96
+        32
       ],
       "id": "0cbc3a24-f9e0-4e44-a76d-0e7ab61874e0",
       "name": "Settings"
@@ -165,7 +165,7 @@
       "typeVersion": 2.8,
       "position": [
         1344,
-        -96
+        128
       ],
       "id": "9f2ba6f1-595a-4968-9dac-1f92b6d1957e",
       "name": "Mark posted",
@@ -173,6 +173,158 @@
         "postgres": {
           "id": "tWrztHmaBeRstxQX",
           "name": "incident-store"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT i.id AS incident_id, i.slack_channel AS channel, i.slack_message_ts AS old_ts\nFROM incidents i\nWHERE $1::int > 0\n  AND i.slack_message_ts IS NOT NULL\n  AND i.slack_channel IS NOT NULL\n  AND extract(epoch FROM now()) - i.slack_message_ts::numeric > $1::int * 3600\n  AND EXISTS (\n    SELECT 1 FROM incident_events e\n    WHERE e.incident_id = i.id AND e.slack_posted_at IS NULL\n      AND e.event_type <> 'notification' AND e.slack_attempts < 5\n  )\nORDER BY i.id\nLIMIT 10;\n",
+        "options": {
+          "queryReplacement": "={{ [$('Settings').first().json.data.slack.thread_hours] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        -112
+      ],
+      "id": "80ddc773-71a7-4e3f-a66e-07287d8a179f",
+      "name": "Due rotations",
+      "credentials": {
+        "postgres": {
+          "id": "3dmJsq1mXHkC431s",
+          "name": "incident-store-fail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "7524abe8-ab49-4f5f-a86c-eef6a22d31c4",
+              "leftValue": "={{ $json.incident_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        -112
+      ],
+      "id": "247e2d20-b55f-4040-af14-691fd6815ff0",
+      "name": "Any rotation?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "fspf2KRwjScdW8k5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/fspf2KRwjScdW8k5",
+          "cachedResultName": "06-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "new_thread": true,
+            "incident_id": "={{ $json.incident_id }}",
+            "message_type": "alert"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "incident_id",
+              "displayName": "incident_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "message_type",
+              "displayName": "message_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "new_thread",
+              "displayName": "new_thread",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "boolean"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        896,
+        -112
+      ],
+      "id": "dbee837d-9fee-490a-a8ab-e49243de8dc1",
+      "name": "New thread message"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('Settings').item.json.data.slack.alerts_channel_id }}",
+          "mode": "id"
+        },
+        "text": "=:arrow_heading_down: This incident is still active. New activity continues in a new message in this channel (threads start fresh every {{ $('Settings').first().json.data.slack.thread_hours }} hours).",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "thread_ts": {
+            "replyValues": {
+              "thread_ts": "={{ $('Due rotations').item.json.old_ts }}"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        1120,
+        -112
+      ],
+      "id": "aaa95cde-8cb5-44ea-8062-0beacd099d5c",
+      "name": "Close old thread",
+      "webhookId": "73143c51-706a-44d2-a35e-235f19c4ec27",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "bP8KxZVnvvBLCZvd",
+          "name": "KubeResolve"
         }
       }
     }
@@ -234,6 +386,11 @@
       "main": [
         [
           {
+            "node": "Due rotations",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Claim events",
             "type": "main",
             "index": 0
@@ -251,6 +408,44 @@
           }
         ]
       ]
+    },
+    "Due rotations": {
+      "main": [
+        [
+          {
+            "node": "Any rotation?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any rotation?": {
+      "main": [
+        [
+          {
+            "node": "New thread message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New thread message": {
+      "main": [
+        [
+          {
+            "node": "Close old thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close old thread": {
+      "main": [
+        []
+      ]
     }
   },
   "active": true,
@@ -262,7 +457,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "7f4a20a6-baab-48fb-b90a-b92c5caf683b",
+  "versionId": "4e0de8d2-bada-4931-96c3-a27711803424",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
