@@ -12,6 +12,8 @@ const SLACK_CHANNEL_ID = S.slack.alerts_channel_id;
 const GRAFANA_URL = S.urls.grafana;
 
 const i = $input.item.json;
+// new_thread (workflow input, optional): 18 thread-sync sets it to start a NEW top-level message for an incident whose thread got old.
+const FRESH = $('Execute Workflow Trigger').first().json.new_thread === true;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const EMOJI = { critical: ':red_circle:', warning: ':large_orange_circle:', info: ':large_blue_circle:' };
 
@@ -124,6 +126,7 @@ if (la && la.action_type) {
 }
 // without an analysis, the policy decision says why there is none (off in policy, or never run)
 if (!an && dp && dp.ai) aiContext = dp.ai.status === 'off' ? 'AI off' : dp.ai.status === 'not_run' ? 'AI did not run' : aiContext;
+if (FRESH) blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: `:arrow_heading_up: New thread for this incident: the earlier history is in the previous thread (threads start fresh every ${S.slack.thread_hours} hours).` }] });
 blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: `<${GRAFANA_URL}|Grafana> | cluster ${esc(i.cluster)} | ${aiContext}` }] });
 
 return {
@@ -132,7 +135,7 @@ return {
     channel: i.slack_channel || SLACK_CHANNEL_ID,
     text: `${i.severity}: ${i.alert_type} on ${i.workload} (${i.namespace}), incident #${i.id}${approvalText ? ', ' + approvalText : ''}`,
     blocks_json: JSON.stringify(blocks),
-    update: Boolean(i.slack_message_ts),
+    update: Boolean(i.slack_message_ts) && !FRESH,
     ts: i.slack_message_ts || null,
   },
 };

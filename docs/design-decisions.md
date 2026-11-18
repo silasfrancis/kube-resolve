@@ -58,5 +58,8 @@ One VM does not need Terraform (setup is `scripts/` and tasks). Detection is Pro
 Every step already writes a row to `incident_events`. `18 thread-sync` posts each new row once, as a sentence, in a thread under the incident's first message. No workflow has to remember to notify, so nothing can happen silently, and a refused click or a failed step is as visible as a success.
 - Cost: up to 15 seconds of delay, and an extra scheduled workflow. Things that happen before an incident exists (an unauthorized `/investigate`, a bad signature) have no timeline and are not in any thread.
 
-## 16. Workflows are built in the n8n editor and exported to Git
+## 16. A thread does not grow forever
+`slack.thread_hours` (in `17-settings`) rotates the thread: when an incident has something new to say and its first message is older than that, `18 thread-sync` posts a fresh alert message and continues there, and the old thread gets a closing line. A quiet incident is never rotated. 0 turns it off.
+
+## 17. Workflows are built in the n8n editor and exported to Git
 Community Edition has no built-in Git source control. Workflow JSON is exported to `workflows/exports/` (credentials are never exported). Code-node logic is JavaScript, kept in `workflows/code/`; SQL in `workflows/sql/`; node-by-node specs in `workflows/specs/`.

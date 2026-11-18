@@ -10,6 +10,7 @@
 - **No scheduled backups.** `task db:backup` and `task db:restore-test` exist; nothing runs them on a schedule, and copies must be made off the VM by hand. The n8n encryption key is deliberately not copied by the script.
 - **The Watchdog heartbeat pages nobody** if Slack stops receiving it; an external dead-man's switch is future work.
 - **Slack thread gaps:** events before an incident exists (an unauthorized `/investigate`, a bad Slack signature) are in no thread, and a thread line appears up to 15 seconds after the event.
+- **Thread rotation uses the Slack message age,** so an edited or deleted first message does not affect it; a deleted first message breaks the thread and is not handled.
 - **No kill-switch helper.** The switch is a row in `policy_config`; there is no script or task to flip it.
 - **The approval message for scale and rollback does not show the target** replica count or revision.
 - **A bad rollout that shows up as `CrashLoopBackOff` ends as notify-only:** restart is refused for that cause and rollback is mapped only to `ImagePullBackOff` and `DeploymentUnavailable`.
