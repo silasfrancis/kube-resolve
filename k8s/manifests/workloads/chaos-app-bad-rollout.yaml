@@ -36,7 +36,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: chaos-app
-          image: silasfrancis/chaos-app:1.0.2-faulty
+          image: silasfrancis/chaos-app:1.0.7-faulty
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

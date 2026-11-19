@@ -46,8 +46,8 @@ jobs:
           NEW_PATCH=$((PATCH + COMMITS_SINCE))
           BASE_VERSION="$MAJOR.$MINOR.$NEW_PATCH"
           
-          # Create JSON array for the matrix (e.g., ["1.0.3", "1.0.3-fault"])
-          VERSIONS_JSON="[\"$BASE_VERSION\", \"$BASE_VERSION-fault\"]"
+          # Create JSON array for the matrix (e.g., ["1.0.3", "1.0.3-faulty"])
+          VERSIONS_JSON="[\"$BASE_VERSION\", \"$BASE_VERSION-faulty\"]"
           
           echo "versions=$VERSIONS_JSON" >> $GITHUB_OUTPUT
           echo "Calculated version: $BASE_VERSION"
@@ -86,7 +86,7 @@ jobs:
           provenance: false 
           build-args: |
             VERSION=${{ matrix.env }}
-            FAULTY=${{ contains(matrix.env, '-fault') && 'true' || 'false' }}
+            FAULTY=${{ contains(matrix.env, '-faulty') && 'true' || 'false' }}
           tags: ${{ vars.DOCKERHUB_USERNAME }}/chaos-app:${{ matrix.env }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
