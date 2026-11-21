@@ -1,4 +1,4 @@
-# Alertmanager fallback and Watchdog heartbeat (the Phase 7 piece, done early)
+# Alertmanager fallback and Watchdog heartbeat
 
 New files only. `alertmanager.values.yaml` replaces the whole `alertmanager:` block in
 `helm/kube-prometheus-stack.values.yaml`; nothing else in that file changes.

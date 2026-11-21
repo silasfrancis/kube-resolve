@@ -1,7 +1,7 @@
 // Code node "Init loop"  |  Mode: Run Once for All Items  |  Language: JavaScript
 // Workflow 09 verify, once before the Wait loop.
 // Input : the Postgres node "Load verify context" (sql/verify-load.sql) and the policy from workflow 13 config, node "Config".
-// Output: one item with everything the loop needs: the three request URLs, the deadline and the before-state, and (Phase 8) the action type and, for scale, the target replica count.
+// Output: one item with everything the loop needs: the three request URLs, the deadline and the before-state, and the action type and, for scale, the target replica count.
 //   The deadline counts from when the action finished, so a slow restart does not eat into the check window.
 const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
 const PROM = S.prometheus.url;

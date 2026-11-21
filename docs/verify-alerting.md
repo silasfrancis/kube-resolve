@@ -1,4 +1,4 @@
-# Verify the alert fallback and the Watchdog (Phase 7)
+# Verify the alert fallback and the Watchdog
 
 The config is already in `k8s/helm/kube-prometheus-stack.values.yaml`. These checks prove it works. Run them from the VM, repo folder.
 Nothing here changes policy or workflows. Alertmanager is in the cluster; the Slack URLs come from `compose/secrets` (see `task cluster:observability`). A port-forward is needed (see Setup).

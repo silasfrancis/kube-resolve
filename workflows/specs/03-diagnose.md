@@ -1,4 +1,4 @@
-# Workflow `03 diagnose` (Phase 3)
+# Workflow `03 diagnose`
 
 One workflow for every alert type. Its only input is `incident_id`; it loads the incident itself, and the alert type in
 that row decides what is collected (the planner snippet branches on it). The orchestrator therefore does not need to
@@ -10,9 +10,9 @@ pass a type or route by type.
 | `PodPending` | pod-centric evidence plus the nodes |
 | `DeploymentUnavailable` | deployment, replica sets, events, pods, metrics, Loki |
 | `PVCPending` | the PVC, its events, the namespace pods, metrics |
-| anything else (node alerts until Phase 8) | the planner throws "no diagnose plan for alert type ...". The orchestrator's `Diagnose` node is set to continue on error, so the incident still gets its alert message |
+| anything else | the planner throws "no diagnose plan for alert type ...". The orchestrator's `Diagnose` node is set to continue on error, so the incident still gets its alert message |
 
-When one type later needs different steps (the node diagnoser in Phase 8), add a Switch right after `Load incident` in this
+When one type later needs different steps add a Switch right after `Load incident` in this
 workflow: the shared path stays as it is and the new type gets its own branch. The orchestrator does not change.
 
 ## Nodes (exact names; the snippets look them up)
@@ -63,7 +63,7 @@ response with its request again.
 `restarts_increasing`, `memory_near_limit`, `node_not_ready`, `multiple_workloads_unhealthy`, and weak signals from logs
 (`log_config_signal`, `log_crash_signal`, `log_dependency_signal`). Each has a category from the AI schema
 (`app_error | config | scheduling | storage | resource | deployment | unknown`). Strong findings (read from Kubernetes
-status fields) are listed before weak ones (logs, metrics). Phase 6 gives these rows to Gemini and policy can use them.
+status fields) are listed before weak ones (logs, metrics). `04 ai-analyze` gives these rows to Gemini and policy can use them.
 
 ## Behaviour on failure
 - A failed request never stops the run. It becomes a `collection_error` row and the outcome event says `partial: true`.

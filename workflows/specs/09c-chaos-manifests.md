@@ -1,4 +1,4 @@
-# Phase 9c, part 1: one manifest per scenario, and the `k6` namespace
+# One manifest per chaos scenario, and the `k6` namespace
 
 Rule: a scenario that leaves the pod unable to run the next test gets its own manifest, named `chaos-app-<issue>.yaml`.
 Scenarios that keep the pod usable (error rate, latency, the positive 200 checks) stay on the default
@@ -40,7 +40,7 @@ kubectl --context kind-kube-resolve delete -f k8s/manifests/workloads/chaos-app-
 One scenario at a time: delete the previous one before applying the next. Never apply the whole `workloads` folder: it would start every scenario at once.
 The bad rollout is the exception to delete-first: apply `chaos-app-bad-rollout.yaml` on top of a healthy `chaos-app`, and apply `chaos-app.yaml` again to go back (this also resets `replicas` to 2 if a scale action changed it).
 
-## Not done yet in 9c
+## Not done yet
 
 The k6 Jobs are described in `09c-k6.md`. Also, the tasks `deploy`, `deploy-pvc` and `remove` in `apps/chaos-app/Taskfile.yaml` point at `apps/chaos-app/manifests/`, which does not
 exist: the manifests live in `k8s/manifests/workloads/`. I did not change that file.

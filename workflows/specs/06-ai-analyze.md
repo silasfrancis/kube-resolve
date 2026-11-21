@@ -1,10 +1,10 @@
-# Phase 6: `04 ai-analyze` and the changes around it
+# `04 ai-analyze` and the changes around it
 
 **What this adds, in one paragraph.** After `03 diagnose` has collected evidence, a new workflow `04 ai-analyze` sends a redacted copy of
 it to Gemini and asks for one JSON answer: the likely cause, how sure it is, which evidence it rests on, and at most one suggested action.
 The answer is checked by code (a validator) before anything uses it, stored in `ai_analyses`, and shown in Slack in its own section.
-`05 policy` then reads it. **The AI only recommends. It can make a decision safer, never freer** (rules below). If Gemini is slow, rate
-limited, down or wrong, the incident goes through exactly as it did in Phase 5, and Slack says the AI was not available.
+`05 policy` then reads it. **The AI analyses and presents; the policy is written by people and decides.** The AI never changes how an action runs (rules below). If Gemini is slow, rate
+limited, down or wrong, the incident goes through on the findings and the rules alone, and Slack says the AI was not available.
 
 An everyday comparison: the AI is a colleague who reads the incident notes and writes a suggestion on a sticky note. The policy is the
 manager with the rulebook. The sticky note can make the manager more careful ("this might be a config problem, let's ask a person"),
@@ -14,13 +14,14 @@ but it can never make the manager break a rule.
 
 | Situation | What happens |
 |---|---|
-| `ai` heading missing, or `ai.enabled: false` | The AI is skipped. Nothing is sent to Gemini, no row is stored, the decision is the Phase 5 decision. |
-| Analysis is `unavailable` or `invalid`, or its confidence is below `ai.min_confidence` | Shown in Slack, **ignored by policy**. |
-| The AI's category is in the action's `blocked_categories` (for example `config` for a restart) | The action is blocked, like a hint would. The AI can only **add** blocks; it can never remove one that the hints raised. |
-| The AI disagrees with the policy action (says `none` or another action) and the action would have run automatically | It becomes `needs_approval`. A note `ai_disagrees` says why. |
+| `ai` heading missing, or `ai.enabled: false` | The AI is skipped. Nothing is sent to Gemini, no row is stored, the decision is made from the findings and the rules alone. |
+| Analysis is `unavailable` or `invalid`, or its confidence is below `ai.min_confidence` (`high` in the committed policy) | Shown in Slack, **ignored by policy**. The rules decide on the findings alone. |
+| The AI's category is in the action's `blocked_categories` (for example `config` for a restart), its confidence reaches `ai.min_confidence`, and it does **not conflict** with the findings (the findings name no cause, or the same one) | The action is blocked, like a finding would. The AI can only **add** blocks; it can never remove one that the findings raised. |
+| The AI's category **conflicts** with the findings (both name a cause and the causes differ) | The findings and the rules decide. A note `ai_conflicts_with_findings` shows both views to the person. |
+| The AI disagrees with the policy action (says `none` or another action) | **Nothing changes.** An automatic action stays automatic, an action in mode `approval` still waits for a person. A note `ai_differs` shows the disagreement in Slack. |
 | `ai.mode: propose`, the alert type has no action in `alert_actions`, the AI proposes one of the four allowlisted actions | That becomes the candidate. **It always needs approval**, even if the action's mode is `auto`. Every guard still applies (kill switch, allowlist, Deployment only, cooldown, attempts). If a guard refuses it, the reason `ai_proposal_not_allowed` is recorded next to the real reason. |
 | `ai.mode: advisory` (the committed default) | The AI never proposes an action for an alert type that has none. |
-| AI `params` (for example replicas for scale) | **Never used.** Policy returns `params: {}`. Parameters arrive with their workflows in Phase 8. |
+| AI `params` (for example replicas for scale) | **Never used.** Policy returns `params: {}`. Scale and rollback work out their own numbers inside their workflows. |
 
 The database guards in `action-request.sql` are unchanged, so even a bug in the snippet cannot skip them.
 
@@ -31,7 +32,7 @@ ai:
   enabled: true
   mode: advisory            # advisory | propose
   model: gemini-2.5-flash   # also what the Gemini node of 04 must use
-  min_confidence: medium    # low | medium | high
+  min_confidence: high      # low | medium | high
   max_calls_per_minute: 4   # counted in the database, across all incidents
   max_calls_per_day: 50     # rolling 24 hours
   max_evidence_chars: 24000 # how much evidence goes into one prompt (about 6000 tokens)
@@ -86,7 +87,7 @@ return [{ json: { ok: true, data: { analysis_id: r.existing_analysis_id || null,
 ```
 
 Workflow Settings: **Timeout Workflow on, 120 seconds** (a safety net: the caller continues even if this never answers), Error Workflow
-`10 error-handler` once it exists (Phase 7).
+`10 error-handler` (see `07-reliability.md`).
 
 **What each result looks like.** `Build prompt` always returns `{ incident_id, run, status, reason, row }`:
 - `run: true`: Gemini is called; `Validate` or `Provider error` produces the row.
@@ -103,7 +104,7 @@ Workflow Settings: **Timeout Workflow on, 120 seconds** (a safety net: the calle
 | `13 config` | nothing (it already returns the whole policy, including `ai`) |
 
 Slack now shows, in this order: *Observed*, *Evidence* (from direct checks), **AI hypothesis** (labelled "not verified", with the cited
-evidence ids), *Decision* (with AI notes such as `ai_disagrees`), *Approval*, *Action*. The footer says `AI: <category>, <confidence>`,
+evidence ids), *Decision* (with AI notes such as `ai_differs`), *Approval*, *Action*. The footer says `AI: <category>, <confidence>`,
 `AI unavailable`, `AI answer rejected`, `AI off` or `AI did not run`. Model text is escaped, so it cannot ping anyone or add links.
 
 ## What is stored and where
@@ -124,7 +125,7 @@ evidence ids), *Decision* (with AI notes such as `ai_disagrees`), *Approval*, *A
 | A call limit (minute or day) is reached | No call. Row `unavailable` / `rate_limited_local` |
 | The same evidence was already analysed | No call, nothing stored (`already_analyzed`) |
 | `13 config` fails or the policy has no `ai` heading | AI skipped as `disabled` |
-| Postgres fails in `Load context` or `Save analysis` | The workflow errors; `02` continues (On Error: Continue); Phase 7's error handler will record it |
+| Postgres fails in `Load context` or `Save analysis` | The workflow errors; `02` continues (On Error: Continue); the error handler (`10`) records it |
 | `04` itself hangs | The 120 s workflow timeout ends it; `02` continues |
 | A log line tries to give orders to the model | Logs are wrapped as untrusted data and the prompt says to ignore orders in them; whatever the model answers still has to pass the validator and policy |
 
@@ -138,8 +139,7 @@ evidence ids), *Decision* (with AI notes such as `ai_disagrees`), *Approval*, *A
    - After `Gemini chain`: the answer text in a field (I expect `text`; if it is called something else the `Validate` snippet needs that name, tell me).
    - After `Validate`: `status: valid` (or `invalid` with `row.validation_errors` telling you why). After `Save analysis`: a row.
 4. Add `AI analyze` to `02`, then repaste the four changed snippets and queries (table above).
-5. Run `KR_SKIP_GEMINI=1 bash tests/integration/phase6-ai.sh` (no Gemini calls), then without the variable (one real call).
-6. Once: `task ai:eval:live` (about 11 requests) and keep `ai/eval/results/diagnose-v1.md`; that is the first real measurement.
+5. Once: `task ai:eval:live` (about 11 requests) and keep `ai/eval/results/diagnose-v1.md`; that is the first real measurement.
 
 ## First-run checks (the likeliest places n8n differs from this spec; report the first one that behaves differently)
 

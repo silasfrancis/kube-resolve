@@ -7,10 +7,10 @@
 --   earlier action (reason 'approval_invalid' otherwise). An approval is good for exactly one action; the same
 --   cooldown, attempt and allowlist guards still apply to it. The allowlist is checked here as well as in 05 policy, so no caller can reach a workload that
 --   policy.yaml does not name (a pattern may contain *, which matches letters, digits and dashes).
--- Scale (Phase 8): params is {"from": <current replicas>, "to": <target>}; the workflow computes them from the live Deployment and this query
+-- Scale: params is {"from": <current replicas>, "to": <target>}; the workflow computes them from the live Deployment and this query
 --   re-checks them against policy: bad_params (missing or not whole numbers), replicas_out_of_bounds (outside min_replicas..max_replicas),
 --   no_scale_change (to is not above from: scaling down is never automated), step_too_large (more than `step` at once).
--- Rollback (Phase 8c): params is {"from_revision": n, "to_revision": n or null, "age_minutes": n} (age of the current ReplicaSet):
+-- Rollback: params is {"from_revision": n, "to_revision": n or null, "age_minutes": n} (age of the current ReplicaSet):
 --   bad_params (missing), no_previous_revision (nothing older to go back to), rollout_too_old (the current revision is older than
 --   max_change_age_minutes, default 60: this is then probably not a bad rollout, so a rollback is not offered).
 -- The incident row is the gate: only one caller can move it to 'remediating'.

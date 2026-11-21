@@ -95,7 +95,7 @@
         "select": "channel",
         "channelId": {
           "__rl": true,
-          "value": "={{ $('Settings').item.json.data.slack.alerts_channel_id }}",
+          "value": "={{ $('Settings').first().json.data.slack.alerts_channel_id }}",
           "mode": "id"
         },
         "text": "={{ $json.text }}",
@@ -246,7 +246,7 @@
           "mappingMode": "defineBelow",
           "value": {
             "new_thread": true,
-            "incident_id": "={{ $json.incident_id }}",
+            "incident_id": "={{ Number($json.incident_id) }}",
             "message_type": "alert"
           },
           "matchingColumns": [],
@@ -299,7 +299,7 @@
         "select": "channel",
         "channelId": {
           "__rl": true,
-          "value": "={{ $('Settings').item.json.data.slack.alerts_channel_id }}",
+          "value": "={{ $('Settings').first().json.data.slack.alerts_channel_id }}",
           "mode": "id"
         },
         "text": "=:arrow_heading_down: This incident is still active. New activity continues in a new message in this channel (threads start fresh every {{ $('Settings').first().json.data.slack.thread_hours }} hours).",
@@ -457,7 +457,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "0b47ff5d-8f12-4fb3-ad01-9b4fd365ca2e",
+  "versionId": "f74fa303-430a-494a-beb2-2617aa678456",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"

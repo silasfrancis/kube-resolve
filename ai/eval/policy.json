@@ -6,5 +6,5 @@
     "restart": { "enabled": true, "mode": "auto", "cooldown_minutes": 15, "max_attempts": 2, "blocked_categories": ["config", "deployment", "resource", "storage", "scheduling"] }
   },
   "alert_actions": { "CrashLoopBackOff": "restart", "ImagePullBackOff": "none", "OOMKilled": "none", "PodPending": "none", "DeploymentUnavailable": "none", "PVCPending": "none" },
-  "ai": { "enabled": true, "mode": "propose", "model": "gemini-2.5-flash", "min_confidence": "medium", "max_calls_per_minute": 4, "max_calls_per_day": 50, "max_evidence_chars": 24000 }
+  "ai": { "enabled": true, "mode": "propose", "model": "gemini-2.5-flash", "min_confidence": "high", "max_calls_per_minute": 4, "max_calls_per_day": 50, "max_evidence_chars": 24000 }
 }

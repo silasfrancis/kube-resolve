@@ -33,7 +33,7 @@ gen grafana_admin_password      24
 
 # The Slack signing secret comes from Slack (Basic Information -> App Credentials), it cannot be generated. n8n does NOT
 # read this file: n8n keeps the secret in a Crypto credential. This is a TEST COPY of the same value, used only by
-# tests/integration/phase5-approval.sh to sign its requests the way Slack does. Never overwritten.
+# by tests that sign their requests the way Slack does. Never overwritten.
 if [[ ! -s "$DIR/slack_signing_secret" ]]; then
   printf '%s' 'REPLACE_ME_with_the_slack_signing_secret' > "$DIR/slack_signing_secret"
   chmod 644 "$DIR/slack_signing_secret"

@@ -26,8 +26,8 @@ Behaviour:
 - The incident goes `new` to `investigating` exactly once. A second start for the same incident, an incident that was
   resolved in the meantime, or an unknown id returns `started = false` and the orchestrator stops (`Skipped`).
 - A reopened incident has status `new` again, so it is investigated again.
-- The status stays `investigating` after diagnose until `05 policy` records its decision (`analyzed`). From there Phase 4 takes over: the nodes `Decide`, `Which decision?`, `Remediate restart`, `Escalate` and `Notify result` are listed in `04-policy-remediate-verify.md` (section "02 orchestrator additions"). `awaiting_approval` comes with Phase 5, the AI with Phase 6.
-- Alert types without a diagnoser (node alerts until Phase 8) get the alert message; `03 diagnose` fails for them with "no diagnose plan", the error is ignored, and the message stays at "Investigating...".
+- The status stays `investigating` after diagnose until `05 policy` records its decision (`analyzed`). From there the policy branch takes over: the nodes `Decide`, `Which decision?`, `Remediate restart`, `Escalate` and `Notify result` are listed in `04-policy-remediate-verify.md` (section "02 orchestrator additions"). `awaiting_approval` and the AI step are described in `05-approval-flow.md` and `06-ai-analyze.md`.
+- Alert types without a diagnoser get the alert message; `03 diagnose` fails for them with "no diagnose plan", the error is ignored, and the message stays at "Investigating...".
 
 ## `06 notify`
 
@@ -43,18 +43,18 @@ Behaviour:
 | 7 | `Return` | Code | `return [{ json: { ok: true, data: { incident_id: $('Execute Workflow Trigger').first().json.incident_id }, error: null } }];` |
 
 The message has an **Evidence** section (the hints that `03 diagnose` stored) and keeps the line "AI analysis not run yet"
-for Phase 6. `Notify alert` posts the message and stores its timestamp, so `Notify update` takes the existing
+until an analysis exists (`06-ai-analyze.md`). `Notify alert` posts the message and stores its timestamp, so `Notify update` takes the existing
 `Update message` branch and edits the same Slack message.
 
 First-run checks:
 - The Slack node's Blocks field may want `{"blocks": [...]}` instead of a bare array. If it rejects the value,
   wrap `blocks_json` in that object.
 - A Slack failure should not lose the incident: set the Slack nodes to On Error = Continue and let `Return`
-  report `ok: false` (error behaviour is formalised in Phase 7).
+  report `ok: false` (error behaviour is in `07-reliability.md`).
 
 ## Slack app
 1. api.slack.com/apps, Create New App, From a manifest, paste `slack/manifest.yaml`, install to your workspace.
 2. Copy the **Bot User OAuth Token** (`xoxb-...`) into an n8n **Slack API** credential named `slack-bot`.
 3. Create a channel, `/invite @KubeResolve`, copy its **channel ID** (channel details, bottom of the About tab).
-4. Keep the app's **Signing Secret** for Phase 5 (signature verification). Not needed yet.
+4. Keep the app's **Signing Secret**: `07 approval-callback` uses it to verify Slack's requests (see `05-approval-flow.md`).
 The app has no `chat:write.public` scope on purpose, so the bot can only post where it was invited.

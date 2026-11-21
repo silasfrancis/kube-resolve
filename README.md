@@ -25,7 +25,7 @@ What it demonstrates:
 - **Kubernetes operations:** RBAC with two ServiceAccounts, events, rollouts, PVCs, scheduling.
 - **Observability:** Prometheus, Alertmanager, Loki, Alloy, Grafana.
 - **Automation design:** 18 modular n8n workflows with defined inputs and outputs, state in Postgres.
-- **Safe AI use:** structured output, validated, redacted input, and a policy that can only make the AI's suggestion safer.
+- **Safe AI use:** structured output, validated, redacted input, and a policy, written by people, that decides what runs; the AI analyses and presents.
 - **Reliability:** deduplication, cooldowns, attempt limits, verification, an error handler, a kill switch, dry-run mode, and alerting that works when n8n is down.
 - **Load and chaos testing:** k6 scenarios against a purpose-built Go workload.
 

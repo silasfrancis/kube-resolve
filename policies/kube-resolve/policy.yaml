@@ -1,7 +1,9 @@
 # Remediation policy. Git-managed: reviewed in pull requests, validated in CI, loaded into the policy_config table
 # by `bash scripts/policy-seed.sh`. n8n reads the table (workflow 13 config); workflows never write it.
 #
-# The AI recommends, this file decides. Anything not allowed here is never done, whatever the AI says.
+# The AI analyses the evidence and presents it to a person. This file is written by people and it decides. Anything not
+# allowed here is never done, whatever the AI says. Where the AI disagrees with a rule below, or is not highly confident,
+# the rule stands and the person sees both views (see the `ai` heading at the bottom).
 
 # Dry-run: the whole flow runs, the action is recorded, but nothing is sent to the cluster.
 # Keep it on until you have watched a few incidents go through.
@@ -25,15 +27,43 @@ allowed_workloads:
       - deployment/chaos-app
       - deployment/chaos-app-*
 
-# What each action may do. mode: auto (policy decides alone), approval (a human approves in Slack, Phase 5),
-# notify_only (never acts). blocked_categories: do not use this action when the diagnosis says the cause is one
-# of these (a restart does not fix a missing secret, a bad image, a memory limit or a full node).
+# What each action may do.
+#   mode: auto         the policy decides alone; the action runs as soon as every rule below allows it.
+#         approval     the policy allows it, but a person has to press Approve in Slack first (see `approvals` below).
+#         notify_only  never acts; the incident is only reported.
+#   blocked_categories: do not use this action when the cause of the incident is one of these categories.
+#
+# The categories, and what each one means. A cause is placed in one of them by the diagnosis findings (rule based, from
+# the evidence 03 diagnose collects) and, separately, by the AI. They are the same seven words in both places:
+#
+#   app_error   The application itself misbehaves: it crashes with a non-zero exit code, exits and is restarted, fails its
+#               health probe, or logs errors, while the Kubernetes side (image, config, resources, volumes, node) is fine.
+#               A restart can clear a hung or transient fault. It does not fix a bug that returns after every start.
+#   config      The Deployment's configuration is wrong or missing: a Secret or ConfigMap that does not exist, a bad or
+#               missing environment variable, a container that cannot be created (CreateContainerConfigError). Restarting,
+#               scaling or rolling back does not help; someone has to fix the configuration.
+#   deployment  The problem arrived with a change to the Deployment: a new image that cannot be pulled (ErrImagePull,
+#               ImagePullBackOff), a rollout that never finished (ProgressDeadlineExceeded), a new revision whose pods do
+#               not become ready. Rolling back to the previous revision fixes it. A restart brings the same broken
+#               revision back up.
+#   resource    The workload or the nodes run out of CPU or memory: OOMKilled, a container at its memory or CPU limit,
+#               "Insufficient cpu/memory" on the nodes. A restart only helps for a moment. Scaling up fixes CPU load;
+#               an OOM needs a higher memory limit, which is a change for a person to make.
+#   storage     Volumes: a PersistentVolumeClaim that is Pending or unbound, a missing PVC or StorageClass, a volume that
+#               cannot be mounted or attached. None of the three actions fixes this, and it is never automated.
+#   scheduling  The pod cannot be placed on a node: an untolerated taint, a node selector or affinity that matches no
+#               node, nodes that are NotReady, no node with room. Restarting does not help, scaling up makes it worse.
+#   unknown     Not enough evidence, or signals that point in different directions. `unknown` never blocks an action by
+#               itself; only the other rules (allowlist, cooldown, attempts, mode) apply.
+#
+# So an action is blocked for the categories it cannot fix. Read each list as "does not fix this cause".
 actions:
   restart:
     enabled: true
     mode: auto
     cooldown_minutes: 15
     max_attempts: 2
+    # Fixes: app_error (and unknown). It is the only action that runs without approval.
     blocked_categories: [config, deployment, resource, storage, scheduling]
   # Scale up by `step` replicas at a time, never above max_replicas (and never below min_replicas). The bounds are
   # enforced by the database guard as well. Scaling down is never automated.
@@ -45,6 +75,7 @@ actions:
     min_replicas: 1
     max_replicas: 4
     step: 1
+    # Fixes: resource (CPU saturation: more replicas share the load), and unknown.
     blocked_categories: [app_error, config, deployment, storage, scheduling]
   rollback:
     enabled: true
@@ -52,6 +83,8 @@ actions:
     cooldown_minutes: 30
     max_attempts: 1
     max_change_age_minutes: 60
+    # Fixes: deployment (a bad image or a bad rollout), and unknown. Only a change younger than max_change_age_minutes
+    # is rolled back, and only to the previous revision.
     blocked_categories: [app_error, config, resource, storage, scheduling]
 
 # Which action is proposed for which alert type until the AI proposes one. Missing or `none` = notify only.
@@ -80,19 +113,27 @@ approvals:
 escalation:
   stale_minutes: 20
 
-# Phase 6: the AI step (workflow 04 ai-analyze, Gemini). The AI recommends, nothing here lets it decide.
-#   mode advisory: the AI's diagnosis is shown in Slack and can only make things safer (its category can block an action,
-#                  and a disagreement turns an automatic action into one that needs approval).
+# The AI step (workflow 04 ai-analyze, Gemini). The AI analyses the evidence and presents it to a person; the rules in this
+# file are written by people and decide. So:
+#   - The AI never turns an automatic action into one that needs approval, and never removes the need for approval. If it
+#     says `none` or suggests another action than the rule does, the rule stands (a restart stays automatic) and the
+#     disagreement is shown in Slack next to the decision. Rules with mode approval always reach a person anyway.
+#   - Its category can only add a block (the same blocked_categories lists as above), and only when both hold: its
+#     confidence reaches min_confidence, and its category does not conflict with the diagnosis findings. When the AI and the
+#     findings name different causes, or the AI is less confident than min_confidence, the findings and the rules decide,
+#     and the person sees the AI's view as well.
+#   mode advisory: the AI is shown in Slack and may only add a block as described above.
 #   mode propose : additionally, when alert_actions has no action for the alert type, the AI may propose one. A proposal
 #                  from the AI is never automatic: it always goes to a person for approval, and every guard still applies.
-# min_confidence: an analysis below this level is shown but ignored by policy. The limits are checked in the database
-# before every call, so the free tier is not hit by a burst of incidents (placeholders: set them from your own AI Studio
-# rate-limit page). `model` is also what the Gemini node of 04 must use. Remove this whole heading to switch the AI off.
+# min_confidence: low, medium or high. An analysis below this level is shown but ignored by policy. `high` keeps the AI out
+# of the decision unless it is sure. The limits are checked in the database before every call, so the free tier is not hit
+# by a burst of incidents (placeholders: set them from your own AI Studio rate-limit page). `model` is also what the Gemini
+# node of 04 must use. Remove this whole heading to switch the AI off.
 ai:
   enabled: true
   mode: advisory
   model: gemini-2.5-flash
-  min_confidence: medium
+  min_confidence: high
   max_calls_per_minute: 4
   max_calls_per_day: 50
   max_evidence_chars: 24000

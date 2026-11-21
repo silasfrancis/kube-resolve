@@ -78,6 +78,12 @@ Notes:
 - Between runs of the same scenario the incident can be reopened and the 15-minute restart cooldown applies. Wait, or delete the old rows.
 
 ## Stage 5: the approval flow
+Where to approve: the **Approve** and **Reject** buttons are on the incident's main Slack message in the alerts channel (the one that
+says *Approval needed*), not in the thread under it. They show only while the approval is pending (30 minutes), and only a member ID
+listed in `approvals.approvers` in `policy.yaml` can press them. The buttons post to the Slack app's Interactivity Request URL,
+`https://n8n.lefrancis.org/webhook/slack-approval` (`slack/manifest.yaml`); if a click shows an error in Slack, check that URL and that
+`07 approval-callback` is active. If the message has no buttons, the incident did not reach `awaiting_approval`: look at the *Decision* line.
+
 Use an incident that needs approval (bad rollout or CPU):
 1. Approve as an approver. The incident should reach `remediating`, then `verifying`, then `resolved` or `escalated` (in dry run it returns to `analyzed`).
 2. Click Approve from a Slack account that is not on the approver list: it must be refused, and the thread says who tried and why it was refused.

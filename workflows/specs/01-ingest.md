@@ -48,7 +48,7 @@ failure behaviour (bad payload throws; API failure falls back to a name guess, r
 - **Resolved handling:** open incidents in new, investigating, analyzed, awaiting_approval or escalated become
   resolved (a pending approval is closed as expired). Remediating or verifying incidents are only logged;
   `09 verify` decides those.
-- **Reopen window** is 30 minutes, a constant in `Build record` until `13 config` exists in Phase 4.
+- **Reopen window** is 30 minutes, a constant in `Build record`.
   `attempt_count` is kept across a reopen, so the attempt limit still protects against loops.
 - **Race:** the SQL was tried with 20 simultaneous identical alerts: one incident, 19 duplicates, no errors.
 

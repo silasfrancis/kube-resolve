@@ -1,15 +1,15 @@
 // Code node "Build Slack message"  |  Mode: Run Once for Each Item  |  Language: JavaScript
 // Input : the incident row from the Postgres "Load incident" node, plus message_type from the workflow trigger.
-// Output: channel, text (fallback), blocks_json (a string for the Slack node's Blocks field), update (bool).
+// Output: channel, text (fallback), blocks_json (a JSON string {"blocks": [...]} for the Slack node's Blocks field), update (bool).
 // Builds the Slack message (use it with sql/notify-load.sql). Sections: Observed, Evidence (the deterministic hints
 // that 03 diagnose stored), Decision (what 05 policy decided and why) and Action (what 08 remediate did).
 // Approval: while an approval is pending the message carries Approve and Reject buttons (action ids kr_approve and
 // kr_reject, value `<approval id>:<incident id>`; 07 approval-callback reads them); afterwards it says who decided.
-// AI (Phase 6): its own section, separate from the evidence, always labelled as unverified. When the model could not be used the
+// AI: its own section, separate from the evidence, always labelled as unverified. When the model could not be used the
 // message says so and the deterministic findings above are all there is.
 const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
 const SLACK_CHANNEL_ID = S.slack.alerts_channel_id;
-const GRAFANA_URL = S.urls.grafana;
+const GRAFANA_URL = S.urls.grafana_public;
 
 const i = $input.item.json;
 // new_thread (workflow input, optional): 18 thread-sync sets it to start a NEW top-level message for an incident whose thread got old.
@@ -134,7 +134,7 @@ return {
     incident_id: i.id,
     channel: i.slack_channel || SLACK_CHANNEL_ID,
     text: `${i.severity}: ${i.alert_type} on ${i.workload} (${i.namespace}), incident #${i.id}${approvalText ? ', ' + approvalText : ''}`,
-    blocks_json: JSON.stringify(blocks),
+    blocks_json: JSON.stringify({ blocks }),   // the Slack node's Blocks field needs an object with a `blocks` key; a bare array is ignored and only the text is sent
     update: Boolean(i.slack_message_ts) && !FRESH,
     ts: i.slack_message_ts || null,
   },

@@ -59,4 +59,4 @@ and are applied with the root Taskfile (`task workload:up NAME=<manifest>`, `tas
 
 - podinfo in `k8s/workloads/podinfo.yaml` is untouched. Once chaos-app works, remove it from the cluster with
   `kubectl --context kind-kube-resolve -n workloads delete deployment,service podinfo`.
-- Scenario manifests (bad image tag, missing secret, unbound PVC, and so on) belong to Phase 9 in `chaos/`.
+- Scenario manifests (bad image tag, missing secret, unbound PVC, and so on) live in `k8s/manifests/workloads/`.

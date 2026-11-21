@@ -34,6 +34,16 @@ need('slack.thread_hours', v => Number.isInteger(v) && v >= 0 && v <= 720, 'must
 - `Build Slack message`: paste `code/5-notify-blocks.js`. With `new_thread` true it forces `update` to false, so the `Post message` path runs, and `Store Slack ref` then replaces the incident's message ts with the new one.
 
 ## Nodes, in order
+
+**Wiring: two branches start from `Settings`, and both run on every 15-second run.**
+```
+Every 15 seconds -> Settings -+-> Due rotations -> Any rotation? --true--> New thread message -> Close old thread   (ends)
+                              |                                 \-false--> (nothing: this branch ends)
+                              +-> Claim events -> Format thread replies -> Skip? -+-true------------------> Mark posted
+                                                                                  \-false-> Post thread reply -success-> Mark posted
+```
+The rotation branch only handles incidents whose thread is old. Everything else is posted by the `Claim events` branch on every run, whether or not a rotation exists. Do **not** connect `Close old thread` to `Claim events`: with that wiring, a run where nothing is due would stop at `Any rotation?` and nothing would ever be posted.
+
 | Node | Type | Configuration |
 |---|---|---|
 | `Every 15 seconds` | Schedule Trigger | interval 15 seconds |
@@ -41,11 +51,11 @@ need('slack.thread_hours', v => Number.isInteger(v) && v >= 0 && v <= 720, 'must
 | `Due rotations` | Postgres, Execute Query, credential `incident-store` | `sql/thread-rotate-due.sql`, Query Parameters `{{ [$('Settings').first().json.data.slack.thread_hours] }}`. Settings: **Always Output Data** on |
 | `Any rotation?` | IF | `{{ $json.incident_id }}` is not empty. False output: nothing (the run goes on through the second branch below) |
 | `New thread message` | Execute Workflow | `06 notify`, inputs `incident_id` = `{{ $json.incident_id }}`, `message_type` = `alert`, `new_thread` = `true`. Settings: On Error `Stop workflow` |
-| `Close old thread` | Slack, Message, Send | Channel By ID `{{ $('Due rotations').item.json.channel }}`; text `:arrow_heading_down: This incident is still active. New activity continues in a new message in this channel (threads start fresh every {{ $('Settings').first().json.data.slack.thread_hours }} hours).`; Options: Reply to a Message, timestamp `{{ $('Due rotations').item.json.old_ts }}`; Include Link to Workflow off |
+| `Close old thread` | Slack, Message, Send | Channel By ID `{{ $('Settings').first().json.data.slack.alerts_channel_id }}`; text `:arrow_heading_down: This incident is still active. New activity continues in a new message in this channel (threads start fresh every {{ $('Settings').first().json.data.slack.thread_hours }} hours).`; Options: Reply to a Message, timestamp `{{ $('Due rotations').item.json.old_ts }}`; Include Link to Workflow off |
 | `Claim events` | Postgres, Execute Query, credential `incident-store` | `sql/thread-claim.sql`, Query Parameters `{{ [$('Settings').first().json.data.slack.thread_hours] }}`. **Execute Once** on. Wire it from `Settings` too, not from the rotation chain: rows of an incident that is due for rotation are skipped by the query itself and posted on the next run, into the new thread. No rows: the run stops here, which is the normal case |
 | `Format thread replies` | Code, Run Once for All Items | `code/29-thread-format.js` |
 | `Skip?` | IF | `{{ $json.skip }}` is true. True output goes straight to `Mark posted`. False output goes to `Post thread reply` |
-| `Post thread reply` | Slack, Message, Send | Send To: Channel, By ID `{{ $json.channel }}`. Message Type: simple text message. Message Text `{{ $json.text }}`. Options: Reply to a Message, Message Timestamp `{{ $json.thread_ts }}`. Turn off "Include link to workflow". Settings: On Error `Continue (using error output)`; leave the error output unconnected |
+| `Post thread reply` | Slack, Message, Send | Send To: Channel, By ID `{{ $('Settings').first().json.data.slack.alerts_channel_id }}` (the channel is a central setting; if it is ever changed, replies for incidents posted in the old channel fail and are given up after 5 attempts). Message Type: simple text message. Message Text `{{ $json.text }}`. Options: Reply to a Message, Message Timestamp `{{ $json.thread_ts }}`. Turn off "Include link to workflow". Settings: On Error `Continue (using error output)`; leave the error output unconnected |
 | `Mark posted` | Postgres, Execute Query, credential `incident-store` | `sql/thread-mark.sql`, Query Parameters `{{ [JSON.stringify($('Format thread replies').item.json.event_ids)] }}` |
 
 If the Slack post fails, `Mark posted` does not run for that incident. Its rows stay claimed for 2 minutes and are then retried, at most 5 times. After 5 attempts a row is left alone; `sql/thread-stuck.sql` lists such rows.

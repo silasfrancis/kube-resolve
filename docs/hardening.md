@@ -1,4 +1,4 @@
-# Hardening (Phase 8c): what is in place, what is enforced, what is not
+# Hardening: what is in place, what is enforced, what is not
 
 | Layer | What | Check | Status |
 |---|---|---|---|

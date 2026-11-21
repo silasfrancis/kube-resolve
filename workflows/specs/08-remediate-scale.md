@@ -1,4 +1,4 @@
-# Phase 8a: `08 remediate-scale`, the `16 remediate` router, and `09 verify` for more than restart
+# `08 remediate-scale`, the `16 remediate` router, and `09 verify` for more than restart
 
 Scale follows the restart pattern (spec 04): guards in the database, one guarded request, a dry-run branch, verify afterwards.
 What is different:
@@ -23,8 +23,7 @@ In `policies/kube-resolve/policy.yaml`, under `actions:`, after the `restart:` b
     step: 1
     blocked_categories: [app_error, config, deployment, storage, scheduling]
 ```
-Then `python3 scripts/policy.py validate && bash scripts/policy-seed.sh`. No alert type maps to `scale` yet (that comes with the saturation alert in 8b), so nothing scales on its own.
-Do **not** run this while a `tests/integration/phase*.sh` script is running.
+Then `python3 scripts/policy.py validate && bash scripts/policy-seed.sh`. No alert type maps to `scale` in this test (the saturation alert in `08b-saturation-alert.md` maps `HighCPU` to it), so nothing scales on its own.
 
 ## 2. Query
 `workflows/sql/action-request.sql` (changed: the scale checks) replaces the query in `Request action` of `08 remediate-restart` **and** is used by the new workflow. `workflows/sql/incident-target.sql` is new.

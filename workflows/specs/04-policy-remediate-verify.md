@@ -1,18 +1,18 @@
-# Phase 4: workflows `13 config`, `05 policy`, `08 remediate-restart`, `09 verify` and the kill switch
+# Workflows `13 config`, `05 policy`, `08 remediate-restart`, `09 verify` and the kill switch
 
-How a diagnosed incident becomes a safe, bounded, verified action. The AI is not involved yet (Phase 6): the proposed
-action comes from `alert_actions` in `policies/kube-resolve/policy.yaml`. All rules live in that file, never in a node.
+How a diagnosed incident becomes a safe, bounded, verified action. The proposed
+action comes from `alert_actions` in `policies/kube-resolve/policy.yaml` (the AI's part is in `06-ai-analyze.md`). All rules live in that file, never in a node.
 
 ```
 02 orchestrator ──> 05 policy ──┬─ auto_remediate ──> 08 remediate-restart ──> 09 verify ──> resolved | escalated
-                                ├─ needs_approval ──> (Slack buttons: Phase 5; for now the incident waits at analyzed)
+                                ├─ needs_approval ──> (Slack buttons, see 05-approval-flow.md)
                                 ├─ escalate ────────> escalated
                                 └─ notify_only ─────> Slack message with the reasons
 ```
 
 ## Before building: load the policy
 ```bash
-bash scripts/install-tools.sh      # adds python3-yaml and python3-jsonschema (see README-phase4 for the two-line change)
+bash scripts/install-tools.sh      # adds python3-yaml and python3-jsonschema
 task dc -- run --rm migrate        # applies db/migrations/20261101000000_policy_config_app.sql (policy rows get an app column)
 bash scripts/policy-seed.sh        # validates policies/kube-resolve/policy.yaml against schema.json and loads policy_config
 bash scripts/kill-switch.sh status
@@ -65,7 +65,7 @@ or `scheduling` (a restart does not fix a missing secret, a bad image, a memory 
 | # | Node | Type | Settings |
 |---|---|---|---|
 | 1 | `Execute Workflow Trigger` | Execute Workflow Trigger | fields `incident_id` (Number), `requested_by` (String) |
-| 2 | `Request action` | Postgres | `workflows/sql/action-request.sql`, Query Parameters `{{ [$json.incident_id, 'restart', '{}', $json.requested_by ?? 'policy', $json.approval_id ?? ''] }}` (five values since Phase 5; see `05-approval-flow.md`) |
+| 2 | `Request action` | Postgres | `workflows/sql/action-request.sql`, Query Parameters `{{ [$json.incident_id, 'restart', '{}', $json.requested_by ?? 'policy', $json.approval_id ?? ''] }}` (five values; see `05-approval-flow.md`) |
 | 3 | `Build restart request` | Code | paste `workflows/code/9-remediate-restart-request.js` |
 | 4 | `Skipped?` | IF | `{{ $json.skip }}` is true. True goes to `Return skipped` |
 | 5 | `Dry run?` | IF | `{{ $json.dry_run }}` is true. True goes to `Finish dry run` |

@@ -118,13 +118,13 @@
       "properties": { "stale_minutes": { "type": "integer", "minimum": 5 } }
     },
     "ai": {
-      "description": "Phase 6 (optional: a missing `ai` heading means the AI step is off). The AI only recommends; this file decides. See workflows/specs/06-ai-analyze.md.",
+      "description": "Optional: a missing `ai` heading means the AI step is off. The AI analyses and presents; this file, written by people, decides. See workflows/specs/06-ai-analyze.md.",
       "type": "object",
       "required": ["enabled", "mode", "model", "min_confidence", "max_calls_per_minute", "max_calls_per_day", "max_evidence_chars"],
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
-        "mode": { "enum": ["advisory", "propose"], "x-errors": { "enum": "must be advisory (the AI is shown, and may only block an action or ask for approval) or propose (it may also propose an action for a person to approve)" } },
+        "mode": { "enum": ["advisory", "propose"], "x-errors": { "enum": "must be advisory (the AI is shown, and may only add a block when it is confident and agrees with the findings) or propose (it may also propose an action for a person to approve)" } },
         "model": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$", "x-errors": { "pattern": "must be a Gemini model name such as gemini-2.5-flash (lowercase letters, digits, dots and dashes)" } },
         "min_confidence": { "enum": ["low", "medium", "high"] },
         "max_calls_per_minute": { "type": "integer", "minimum": 1, "maximum": 60 },

@@ -1,6 +1,6 @@
 -- migrate:up
 
--- Phase 7. system_errors: one row per failed n8n execution that reached the error handler (workflow 10).
+-- system_errors: one row per failed n8n execution that reached the error handler (workflow 10).
 -- metrics_* views: the numbers for the README and the daily summary. Views are read-only in practice.
 
 create table system_errors (

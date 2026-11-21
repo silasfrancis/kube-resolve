@@ -5,7 +5,7 @@ Each entry says what was decided, why, and what it costs.
 ## 1. The AI recommends, a deterministic policy decides
 Gemini returns structured JSON. `05 policy` validates it and makes the decision from rules in Git. The AI never executes anything.
 - The action must be one of an allowlisted set. Anything else is rejected by the validator.
-- The AI can only make a decision **safer**: its category can add a block, and a disagreement turns an automatic action into one that needs approval. In `propose` mode an AI proposal always needs approval and passes every guard.
+- The AI analyses the evidence and presents it to a person; the policy, written by people, decides. The AI's category can add a block only when its confidence is `high` and it does not conflict with the diagnosis findings. When it disagrees, conflicts or is less confident, the policy stands (a restart stays automatic, a rollback still waits for approval) and the person sees both views. In `propose` mode an AI proposal always needs approval and passes every guard.
 - Numbers (replica counts, steps) are never taken from the AI or from an approval; they are computed from the live Deployment and bounded by policy.
 - Why: a model is wrong sometimes and logs can contain prompt injection. The blast radius should not depend on the model being right.
 - Cost: the AI cannot be the clever part of the remediation. It explains; rules act.

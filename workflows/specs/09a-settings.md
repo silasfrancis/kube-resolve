@@ -1,4 +1,4 @@
-# Phase 9a: `17 settings` (one place for the shared, non-secret values)
+# `17 settings` (one place for the shared, non-secret values)
 
 Before: the Kubernetes API URL was typed into five Code snippets and four HTTP nodes, the Prometheus and Loki URLs into
 two, the cluster name and reopen window into two, the Slack channel and Grafana URL into `06 notify` and `10 error-handler`.

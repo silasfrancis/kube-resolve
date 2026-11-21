@@ -1,6 +1,6 @@
-# Phase 9b: `12 reporting` (daily and weekly Slack summary)
+# `12 reporting` (daily and weekly Slack summary)
 
-Needs `17 settings` from Phase 9a (the `Settings` node below calls it). The numbers come from the same incident store as
+Needs `17 settings` (see `09a-settings.md`; the `Settings` node below calls it). The numbers come from the same incident store as
 the `metrics_*` views, with the look-back window as a parameter: 1 day for the daily report, 7 days for the weekly one.
 No Gemini: the report is plain text built from SQL, so it spends no AI quota. It posts to the alerts channel
 (`slack.alerts_channel_id` in `17`).

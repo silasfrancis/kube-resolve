@@ -1,4 +1,4 @@
-# Phase 8b: `HighCPU` alert type (saturation), end to end
+# `HighCPU` alert type (saturation), end to end
 
 This makes `scale` reachable from a real alert: a pod using 80% or more of its CPU limit for 3 minutes becomes an incident of type `HighCPU`,
 is diagnosed with CPU evidence, policy sends `scale` for approval, and `09 verify` checks the alert clears.
@@ -18,9 +18,8 @@ Expected: `KRHighCPU`. Pods without a CPU limit never match (no ratio), and the 
 
 ## 2. Policy
 - Copy `policies/kube-resolve/schema.json` over yours (adds `HighCPU` to the alert types).
-- In `policies/kube-resolve/policy.yaml`, under `alert_actions:` add the line `  HighCPU: scale`. **Remove** the temporary `DeploymentUnavailable: scale` line from the 8a test (it goes back to `none`).
+- In `policies/kube-resolve/policy.yaml`, under `alert_actions:` add the line `  HighCPU: scale`. **Remove** the temporary `DeploymentUnavailable: scale` line from the scale test in `08-remediate-scale.md` (it goes back to `none`).
 - `python3 scripts/policy.py validate && bash scripts/policy-seed.sh`
-Do not run this while a `tests/integration/phase*.sh` script is running.
 
 ## 3. Re-paste three snippets (no new nodes)
 | Workflow | Node | Paste |
@@ -32,7 +31,7 @@ The new evidence: the Deployment and its replica count, ReplicaSets, events, the
 The hint `cpu_near_limit` (category `resource`) appears when a pod is at 80% or more of its limit. If a strong **recent rollout** hint is also present, the diagnosis category can become `deployment`, and then policy refuses `scale` (more replicas do not fix a bad release). That is intended.
 
 ## 4. Run the demo
-Deploy `k8s/manifests/workloads/chaos-app-cpu.yaml` (one replica, CPU limit 250m, its own Service) and send steady traffic to its `/work` endpoint with k6 from the `k6` namespace (Phase 9c). There is no shell script for this any more.
+Deploy `k8s/manifests/workloads/chaos-app-cpu.yaml` (one replica, CPU limit 250m, its own Service) and send steady traffic to its `/work` endpoint with k6 from the `k6` namespace (see `09c-k6.md`). There is no shell script for this any more.
 Timeline to expect: about 3 to 4 minutes until the alert fires and the incident appears (the rule waits 3 minutes), then the Slack message with Approve and Reject (`scale` is in `approval` mode).
 Approve: the action runs (a dry run while `dry_run` is on: look for `would_patch` in `actions`; set `dry_run` to false in the policy and seed to really scale 1 to 2).
 After a real scale to 2 pods the Service shares the same requests, each pod is busy about half the time, CPU use per pod falls to about half and the alert clears 2 to 3 minutes later (the rule averages over 2 minutes). `09 verify` allows 5 minutes. The incident should end `resolved`.

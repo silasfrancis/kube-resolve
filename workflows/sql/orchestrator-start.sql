@@ -1,4 +1,4 @@
--- 02 orchestrator, node "Start investigation". One parameter: the incident id (see workflows/specs/02-orchestrator-phase3.md).
+-- 02 orchestrator, node "Start investigation". One parameter: the incident id (see workflows/specs/02-orchestrator-and-06-notify.md).
 -- Moves new -> investigating once. Returns one row: incident_id, previous_status, started.
 -- started = false means somebody else already moved it, or it was resolved meanwhile: the orchestrator stops.
 WITH cur AS (

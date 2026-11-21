@@ -6,12 +6,16 @@
 //   decision: auto_remediate | needs_approval | notify_only | escalate
 //   action  : the action to run (only set for auto_remediate and needs_approval)
 //   reasons : every rule that said no, as { code, detail }; empty when the action is allowed
-//   notes   : things that changed the decision without forbidding it (ai_disagrees, ai_proposal_needs_approval)
+//   notes   : things worth showing to the person that did not change the outcome (ai_differs, ai_conflicts_with_findings), plus
+//             ai_proposal_needs_approval, which sends an AI-proposed action to a person
 //   source  : where the action came from, 'alert_actions' (policy.yaml) or 'ai' (a proposal; needs a person's approval)
-//   ai      : what the analysis was and whether it was used { status, used, category, confidence, proposed_action, relation }
-// AI (Phase 6, policy heading `ai`): the model only recommends. The analysis can make a decision SAFER, never freer:
-//   - its category can block an action (same list as the hints category: actions.<name>.blocked_categories);
-//   - when it disagrees with the proposed action, an automatic action becomes one that needs approval;
+//   ai      : what the analysis was and whether it was used { status, used, category, confidence, proposed_action, relation, conflict }
+// AI (policy heading `ai`): the model analyses the evidence and presents it to a person. The policy is written by people and decides.
+//   - The AI never changes how an action runs. If it says `none` or suggests a different action, the policy action stands: an
+//     automatic action stays automatic and an action in mode `approval` still goes to a person. The difference is shown as a note.
+//   - Its category can only ADD a block (same list as the findings category: actions.<name>.blocked_categories), and only when it is
+//     trustworthy: its confidence reaches ai.min_confidence (high in policy.yaml) AND it does not conflict with the findings.
+//     When it conflicts with the findings, or its confidence is lower, the policy follows the findings and the person sees both.
 //   - in mode `propose`, when alert_actions has no action for the alert type, it may propose one, and that always needs approval.
 //   An analysis is ignored (status shown, nothing changes) when it is not valid, or below ai.min_confidence. AI params are never used.
 // The rules live in policies/kube-resolve/policy.yaml. The database guards in sql/action-request.sql repeat the hard ones.
@@ -35,7 +39,7 @@ const RANK = { low: 1, medium: 2, high: 3 };
 const aiCfg = cfg.ai || {};
 let an = inc.ai;
 if (typeof an === 'string') { try { an = JSON.parse(an); } catch (e) { an = null; } }
-const ai = { status: 'off', used: false, category: null, confidence: null, proposed_action: null, relation: 'none' };
+const ai = { status: 'off', used: false, category: null, confidence: null, proposed_action: null, relation: 'none', conflict: false };
 let aiOut = null;
 if (aiCfg.enabled === true) {
   if (!an || !an.status) ai.status = 'not_run';
@@ -43,7 +47,7 @@ if (aiCfg.enabled === true) {
   else {
     aiOut = an.output;
     ai.category = aiOut.category || null; ai.confidence = aiOut.confidence || null; ai.proposed_action = aiOut.proposed_action || null;
-    if ((RANK[aiOut.confidence] || 0) < (RANK[aiCfg.min_confidence] || 2)) { ai.status = 'low_confidence'; aiOut = null; }
+    if ((RANK[aiOut.confidence] || 0) < (RANK[aiCfg.min_confidence] || 3)) { ai.status = 'low_confidence'; aiOut = null; }
     else { ai.status = 'valid'; ai.used = true; }
   }
 }
@@ -62,6 +66,9 @@ if (proposed === 'none' && ai.used && aiCfg.mode === 'propose' && ENUM.includes(
 if (ai.used) {
   const want = aiOut.proposed_action;
   ai.relation = want === proposed ? 'agrees' : (want === 'none' ? 'says_none' : 'differs');
+  // conflict: the findings (deterministic hints) name a cause and the AI names a different one. The findings win.
+  ai.conflict = category !== 'unknown' && Boolean(ai.category) && ai.category !== 'unknown' && ai.category !== category;
+  if (ai.conflict) note('ai_conflicts_with_findings', `the AI says ${ai.category} (${ai.confidence} confidence) but the findings say ${category}; the policy follows the findings`);
 }
 let act = null;
 if (proposed === 'none') {
@@ -77,7 +84,7 @@ if (proposed === 'none') {
   if (!String(inc.workload).startsWith('deployment/')) no('not_a_deployment', `${inc.workload} is not a Deployment`);
   if (act && (act.blocked_categories || []).includes(category)) {
     no('cause_not_fixable_by_action', `the diagnosis points to ${category} (${topHint}); ${proposed} does not fix that`);
-  } else if (act && ai.used && ai.category !== 'unknown' && (act.blocked_categories || []).includes(ai.category)) {
+  } else if (act && ai.used && !ai.conflict && ai.category !== 'unknown' && (act.blocked_categories || []).includes(ai.category)) {
     no('cause_not_fixable_by_action', `the AI diagnosis points to ${ai.category} (${ai.confidence} confidence); ${proposed} does not fix that`);
   }
   if (act) {
@@ -105,13 +112,15 @@ const codes = reasons.map((r) => r.code);
 if (reasons.length === 0) {
   decision = act.mode === 'auto' ? 'auto_remediate' : act.mode === 'approval' ? 'needs_approval' : 'notify_only';
   if (decision === 'notify_only') no('mode_notify_only', `${proposed} is set to notify_only`);
-  // the model can only lower autonomy: a proposal it made itself, or an action it disagrees with, goes to a person
+  // an action the AI proposed itself goes to a person. An AI that merely disagrees with a policy action changes nothing: the policy is
+  // human-made, and an action that needs a person (mode approval) already reaches one, with the AI's view shown next to it.
   if (decision === 'auto_remediate' && source === 'ai') {
     decision = 'needs_approval';
     note('ai_proposal_needs_approval', `${proposed} was proposed by the AI, so a person has to approve it`);
-  } else if (decision === 'auto_remediate' && ai.relation !== 'agrees' && ai.used) {
-    decision = 'needs_approval';
-    note('ai_disagrees', ai.relation === 'says_none' ? `the AI sees no safe action (${ai.category}, ${ai.confidence} confidence); a person has to approve ${proposed}` : `the AI suggests ${ai.proposed_action} instead of ${proposed}; a person has to approve ${proposed}`);
+  } else if (decision !== 'notify_only' && ai.used && ai.relation !== 'agrees') {
+    note('ai_differs', ai.relation === 'says_none'
+      ? `the AI sees no safe action (${ai.category}, ${ai.confidence} confidence); the policy says ${proposed} is ${decision === 'auto_remediate' ? 'automatic, so it goes ahead' : 'decided by a person'}`
+      : `the AI suggests ${ai.proposed_action} instead of ${proposed}; the policy action ${proposed} stands`);
   }
 } else if (codes.includes('max_attempts') && !codes.some((c) => c === 'kill_switch' || c === 'incident_not_open')) {
   decision = 'escalate';
@@ -126,7 +135,7 @@ return [{
     decision,
     proposed_action: proposed,
     action: acting ? proposed : null,
-    params: {},   // never taken from the AI; parameters for scale and the others arrive with their workflows (Phase 8)
+    params: {},   // never taken from the AI; scale and rollback work out their own numbers inside their workflows
     dry_run: (cfg.dry_run || {}).enabled !== false,
     reasons,
     notes,

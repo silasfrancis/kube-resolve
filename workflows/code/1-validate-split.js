@@ -2,7 +2,7 @@
 // Input : the Webhook node item (json.body is the Alertmanager v4 payload), read by node name because the node Settings sits in between.
 // Shared values (cluster name) come from workflow 17 settings, node "Settings".
 // Output: one item per alert, with what the later nodes need. Throws on a malformed payload
-//         (the Error Workflow from Phase 7 will report it; Alertmanager already got its 200).
+//         (the Error Workflow reports it; Alertmanager already got its 200).
 const S = $('Settings').first().json.data;   // workflow 17 settings (the node in this workflow must be named Settings)
 const CLUSTER = S.cluster.name;
 

@@ -1,4 +1,4 @@
-# Phase 7: reliability (error handler, failure behaviour, metrics)
+# Reliability (error handler, failure behaviour, metrics)
 
 What n8n's Error Trigger gives us (checked in n8n's docs, not yet on your instance): the workflow id and name, the execution id and url,
 the error message and stack, `lastNodeExecuted` and the mode. It does **not** give the input data, so it never knows the incident id.
@@ -52,7 +52,7 @@ Every HTTP node needs a **Timeout** and a **bounded Retry On Fail**. Check: `01`
 - `Restart` (the PATCH): Timeout 10000, **Retry On Fail off** (one attempt; the action row and cooldown decide what happens next).
 - Slack nodes: Retry On Fail on, Max Tries 2.
 
-### 7. Break things on purpose (this is the test for Phase 7)
+### 7. Break things on purpose (this is the test for the error handling)
 | Break | Expect |
 |---|---|
 | New temporary workflow: Webhook (production URL) then Stop and Error; set its Error workflow to `10`; call it with curl | A Slack message from `10`, one row in `system_errors`. Call it twice: two executions, two rows |
@@ -64,7 +64,7 @@ Every HTTP node needs a **Timeout** and a **bounded Retry On Fail**. Check: `01`
 ### 8. Metrics (read-only views, already in the migration)
 `metrics_summary_7d` is one row for the last 7 days; `metrics_incident_times`, `metrics_incidents_daily`, `metrics_remediation` and `metrics_ai_daily` give the detail. Definitions are in the migration comments:
 MTTA = alert created to first Slack alert message; MTTR = started to resolved; remediation success = succeeded / (succeeded + failed) for real (non dry-run) actions; AI failure rate = (invalid + unavailable) / attempts.
-Their use in a Slack summary belongs to `12 reporting` (Phase 9). For now query them in DBeaver.
+Their use in a Slack summary belongs to `12 reporting` (see `09b-reporting.md`). You can also query them in DBeaver.
 
 ## First-run checks (report the first one that behaves differently)
 - Does `Error Trigger` fire for an unhandled failure (needs a production execution, not Test)?

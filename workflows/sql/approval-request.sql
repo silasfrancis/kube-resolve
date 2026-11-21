@@ -1,7 +1,9 @@
 -- 02 orchestrator, node "Request approval". Three parameters: incident id, action type, params (JSON string).
 -- Runs after 05 policy answered needs_approval. Opens ONE approval and moves the incident analyzed -> awaiting_approval.
 -- Guards (in the database, so a workflow bug cannot skip them): kill switch, incident is analyzed, the action is enabled
--- and set to mode 'approval', and at least one approver is configured (an approval nobody may decide would only expire).
+-- and set to mode 'approval' or 'auto' (never 'notify_only'), and at least one approver is configured (an approval nobody may
+-- decide would only expire). Mode 'auto' is accepted because an action the AI proposed goes to a person even when the policy
+-- would run that action on its own; a rule with mode 'auto' that the AI did not propose never gets here (05 policy runs it).
 -- The incident row is the gate and the unique index approvals_one_pending_uq allows one pending approval per incident,
 -- so two callers cannot both open one. The expiry comes from policy approvals.expiry_minutes (default 30).
 -- Policy is read for this application only (policy_config.app = 'kube-resolve').
@@ -22,7 +24,7 @@ pre AS (
       WHEN c.killed THEN 'kill_switch'
       WHEN c.status <> 'analyzed' THEN 'incident_not_open'
       WHEN c.act IS NULL OR coalesce((c.act->>'enabled')::boolean, false) IS NOT TRUE THEN 'action_disabled'
-      WHEN c.act->>'mode' IS DISTINCT FROM 'approval' THEN 'mode_not_approval'
+      WHEN c.act->>'mode' IS NULL OR c.act->>'mode' NOT IN ('approval', 'auto') THEN 'mode_not_approval'
       WHEN coalesce(c.approver_count, 0) = 0 THEN 'no_approvers'
     END AS reason
   FROM c

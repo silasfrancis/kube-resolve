@@ -1,6 +1,6 @@
-# Phase 5: Slack approvals, `07 approval-callback`, `11 escalation-timer`, `/investigate`
+# Slack approvals, `07 approval-callback`, `11 escalation-timer`, `/investigate`
 
-What this phase adds, in one paragraph: when `05 policy` says `needs_approval`, the incident waits (`awaiting_approval`) and
+In one paragraph: when `05 policy` says `needs_approval`, the incident waits (`awaiting_approval`) and
 the Slack message gets **Approve** and **Reject** buttons. A click goes to n8n through the Cloudflare tunnel, `14 slack-verify`
 proves Slack sent it, `07` checks the person is an approver and the approval is still open, and only then calls
 `08 remediate-restart`. An approval nobody answers expires and the incident is escalated by `11`. `/investigate` starts a
@@ -152,7 +152,7 @@ Purpose: nothing may wait forever. It expires approvals nobody answered and esca
 
 An expired approval escalates its incident (nobody decided, so a human looks). A new, investigating, remediating or verifying
 incident with no change for `escalation.stale_minutes` (20) is escalated. `analyzed` and `awaiting_approval` are resting states
-with their own rules and are never touched by the stale sweep. Set the workflow's Error Workflow later, in Phase 7.
+with their own rules and are never touched by the stale sweep. Set the workflow's Error Workflow as described in `07-reliability.md`.
 
 ## `15 slack-investigate` (`/investigate <namespace>/<deployment> [alert type]`)
 
@@ -188,18 +188,8 @@ secret in the file (above), open the app's **Interactivity & Shortcuts** page an
 `https://n8n.lefrancis.org/webhook/slack-investigate`. If you changed the manifest, reinstall the app and update the `slack-bot`
 credential token.
 
-## Tests
-```bash
-tests/run.sh unit         # slack.test.js (signature, replay, tampering, click and command parsing), notify-approval.test.js
-tests/run.sh sql          # phase5.sh: approval request, decide (race), approved path of action-request, sweep, stale
-tests/run.sh integration  # phase5-approval.sh, needs workflows 01 to 15 active and the test copy of the signing secret
-```
-The integration script signs its requests with the test copy of the secret, so it fails early with a clear message when the
-file still holds the placeholder. It uses a dry run, the fake workload `kr-test-app` and fake Slack user IDs, saves the policy
-first and puts it back at the end, and posts real messages to your Slack channel.
-
-## Live test with a real restart (manual, not in `tests/run.sh`)
-Only after the tests above are green, the chaos app is running in `workloads`, and you are watching:
+## Live test with a real restart (manual)
+Only when the chaos app is running in `workloads` and you are watching:
 1. `policy.yaml`: `actions.restart.mode: approval`, your member ID in `approvers`, `dry_run: enabled: false`; `bash scripts/policy-seed.sh`.
 2. Break the app (`kubectl -n workloads exec deploy/chaos-app -- wget -qO- localhost:8080/crash` or your usual way), wait for the Slack message.
 3. Press **Approve**. Expected: the message says "Approved by @you", the Deployment gets a new `restartedAt`, the pods roll, `09` verifies and the incident resolves.

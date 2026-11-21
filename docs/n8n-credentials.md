@@ -27,8 +27,8 @@ exactly the same in every workflow so exports stay portable. Credentials are nev
 - Slack: the app has no `chat:write.public` scope on purpose, so the bot only posts in channels it was
   invited to (`/invite @KubeResolve`). The channel ID is not a secret and lives in the Code node of 06 notify
   (later in workflow 13 config).
-- Slack signing secret: not an n8n credential yet. Keep it from the Slack app's Basic Information page; Phase 5
-  decides how 07 approval-callback reads it, since Code nodes cannot read environment variables.
+- Slack signing secret: not an n8n credential yet. Keep it from the Slack app's Basic Information page; how
+  07 approval-callback reads it is in `workflows/specs/05-approval-flow.md`, since Code nodes cannot read environment variables.
 - Gemini free tier has rate limits, so 04 ai-analyze must tolerate throttling (it falls back to the
   deterministic path). Keep the key scoped to this project and rotate it if it is ever pasted into a chat or a
   workflow export.

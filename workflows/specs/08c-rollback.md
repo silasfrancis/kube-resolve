@@ -1,4 +1,4 @@
-# Phase 8c: `08 remediate-rollback`
+# `08 remediate-rollback`
 
 Rollback does what `kubectl rollout undo` does, with no extra tools: take the pod template of the newest older ReplicaSet whose containers differ from the current ones,
 remove its `pod-template-hash` label, and replace `/spec/template` of the Deployment with it (a JSON patch, which `k8s-remediate` already may send because it has `patch` on deployments).
@@ -25,9 +25,9 @@ and in `alert_actions:` change two lines (they were `none`):
   DeploymentUnavailable: rollback
 ```
 `CrashLoopBackOff` stays `restart` (a restart is refused when the diagnosis says a recent rollout is the cause; that incident ends as notify-only for a person).
-Then `python3 scripts/policy.py validate && bash scripts/policy-seed.sh`. Not while a `tests/integration/phase*.sh` script is running.
+Then `python3 scripts/policy.py validate && bash scripts/policy-seed.sh`.
 
-## 2. Re-paste (changed since 8a: they now cover restart, scale and rollback)
+## 2. Re-paste (changed since the scale workflow: they now cover restart, scale and rollback)
 - `Request action` in `08 remediate-restart` and in `08 remediate-scale`: `workflows/sql/action-request.sql`
 - `09 verify`: `Init loop` = `workflows/code/11-verify-init.js`, `Evaluate` = `workflows/code/12-verify-evaluate.js`
 

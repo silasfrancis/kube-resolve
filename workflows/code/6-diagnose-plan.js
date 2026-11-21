@@ -81,7 +81,7 @@ if (POD_TYPES.includes(type)) {
   prom('waiting', `kube_pod_container_status_waiting_reason{${sel}} == 1`);
   loki('app-logs', `{${sel}}`);
 } else if (type === 'HighCPU') {
-  // CPU saturation (Phase 8b): read-only evidence about load, limits, throttling and replica count. Scale is the fix this evidence can support.
+  // CPU saturation: read-only evidence about load, limits, throttling and replica count. Scale is the fix this evidence can support.
   if (kind !== 'deployment') throw new Error('HighCPU needs a deployment workload, got ' + inc.workload);
   k8s('deployment', 'deployment', name, `/apis/apps/v1/namespaces/${ns}/deployments/${name}`);
   k8s('replicasets', 'replicasets', name, `/apis/apps/v1/namespaces/${ns}/replicasets`);

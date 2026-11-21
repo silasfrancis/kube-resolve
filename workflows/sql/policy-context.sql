@@ -1,6 +1,6 @@
 -- 05 policy, node "Load context". One parameter: the incident id.
 -- One row: the incident, the newest hints evidence, the workload's recent actions (last 24 hours) as a JSON array, and
--- the newest AI analysis of the incident (Phase 6; null when none). The policy snippet applies cooldown and attempt limits
+-- the newest AI analysis of the incident (null when none). The policy snippet applies cooldown and attempt limits
 -- to the actions, and decides whether the analysis may be used, so the rules stay in policy.yaml.
 SELECT i.id AS incident_id, i.cluster, i.namespace, i.workload, i.alert_type, i.status, i.attempt_count,
        (SELECT ev.payload FROM evidence ev

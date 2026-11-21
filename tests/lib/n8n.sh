@@ -29,7 +29,7 @@ require_n8n() {
   db "SELECT 1;" >/dev/null 2>&1 || { echo "cannot reach the incidents database (see KR_PSQL_CMD in tests/README.md)" >&2; return 1; }
 }
 
-# ---- Slack requests (Phase 5) ----------------------------------------------------------------------------------------
+# ---- Slack requests ----------------------------------------------------------------------------------------
 #   KR_SLACK_SECRET_FILE   default compose/secrets/slack_signing_secret: a test copy of the signing secret (n8n keeps its own
 #                          copy in the Crypto credential of workflow 14). The tests sign with it, exactly as Slack does, so it
 #                          must hold the same value as that credential (not the REPLACE_ME placeholder).
@@ -74,8 +74,8 @@ command_body() {
     "$(urlenc "$2")" "$1" "$(urlenc 'https://hooks.slack.com/commands/T0KRTEST/0/kr-test')"
 }
 
-# ---- AI (Phase 6) -----------------------------------------------------------------------------------------------------
-# Integration tests of earlier phases must not spend Gemini calls (or have their decisions changed by an analysis).
+# ---- AI -----------------------------------------------------------------------------------------------------
+# Integration tests must not spend Gemini calls (or have their decisions changed by an analysis).
 # ai_off switches the AI off in the policy table and ai_restore puts the old `ai` row back; call `trap ai_restore EXIT` after ai_off.
 ai_off() {
   AI_SAVED=$(db "SELECT value FROM policy_config WHERE app='kube-resolve' AND key='ai'" | head -1)

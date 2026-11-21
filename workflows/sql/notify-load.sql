@@ -1,6 +1,6 @@
 -- 06 notify, node "Load incident". One parameter: the incident id.
 -- The incident row, the newest hints evidence (likely_category and hints), the evidence count, the latest policy
--- decision, the latest action, the latest approval, the latest AI analysis (Phase 6), then the latest summary as the LAST column (tests/sql/ingest.sh relies on that).
+-- decision, the latest action, the latest approval, the latest AI analysis, then the latest summary as the LAST column (tests/sql/ingest.sh relies on that).
 SELECT i.*,
        (SELECT ev.payload FROM evidence ev
         WHERE ev.incident_id = i.id AND ev.kind = 'hints'
