@@ -5,7 +5,7 @@
 //         the Postgres node "Save analysis" (one JSON parameter). An answer that fails any check is stored as 'invalid' and
 //         ignored by policy. It implements ai/schema/analysis.schema.json and also checks that every evidence ref was in the prompt.
 // The same file runs in the eval (ai/eval/run.js) and in the unit tests.
-const CATEGORIES = ['app_error', 'config', 'scheduling', 'storage', 'resource', 'deployment', 'unknown'];
+const CATEGORIES = ['app_error', 'config', 'scheduling', 'storage', 'cpu', 'memory', 'deployment', 'unknown'];
 const CONFIDENCES = ['high', 'medium', 'low'];
 const ACTIONS = ['none', 'restart', 'scale', 'rollback', 'diagnostic_job'];
 const FIELDS = ['diagnosis', 'category', 'confidence', 'evidence_refs', 'proposed_action', 'params', 'reasoning_summary'];

@@ -7,11 +7,18 @@
 //   rows  = evidence rows for the Postgres node "Save evidence" ({ source, kind, payload, redacted })
 //   hints = deterministic findings read from the evidence (no AI), most specific first
 // Everything is redacted before it leaves this node. Pod specs are summarised, never copied (no env vars).
-const MAX_LOG_LINES = 100;
-const MAX_LOG_BYTES = 8000;
-const MAX_EVENTS = 15;
+// Tuning values come from the `diagnosis` group of workflow 17 settings (node `Settings` of this workflow); the numbers here are
+// only the defaults, used when the node or a value is missing or invalid.
+let D = {};
+try { D = $('Settings').first().json.data.diagnosis || {}; } catch (e) { D = {}; }
+const tune = (v, def, min, max) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : def);   // a missing or invalid setting keeps the default
+const MAX_LOG_LINES = tune(D.max_log_lines, 100, 10, 1000);
+const MAX_LOG_BYTES = tune(D.max_log_bytes, 8000, 1000, 100000);
+const MAX_EVENTS = tune(D.max_events, 15, 1, 100);
 const MAX_PAYLOAD_CHARS = 16000;
-const RECENT_ROLLOUT_MIN = 30;
+const RECENT_ROLLOUT_MIN = tune(D.recent_rollout_minutes, 30, 1, 1440);   // a revision this young counts as a recent rollout
+const CPU_NEAR_LIMIT = tune(D.cpu_near_limit_ratio, 0.8, 0.1, 1);        // a pod at or above this share of its CPU limit is saturated
+const MEMORY_NEAR_LIMIT = tune(D.memory_near_limit_ratio, 0.9, 0.1, 1);  // a pod above this share of its memory limit is near it
 
 const incident = $('Load incident').first().json;
 const inputs = $input.all();
@@ -208,7 +215,18 @@ inputs.forEach((it, idx) => {
     case 'logs_current': case 'logs_previous': v = logsSummary(body); break;
     case 'deployment': v = deploymentSummary(body); break;
     case 'replicasets': v = { replicasets: replicaSetsSummary(body, req.ref) }; break;
-    case 'namespace_pods': v = namespacePodsSummary(body); break;
+    case 'namespace_pods':
+      v = namespacePodsSummary(body);
+      // DeploymentUnavailable names no pod, so no pod status was requested. Take the status of this Deployment's own pods from the
+      // namespace list (matched through their ReplicaSet, never by name prefix), so the container exit codes reach the hint rules.
+      if (incident.alert_type === 'DeploymentUnavailable') {
+        ((body && body.items) || []).filter((p) => workloadOf(p) === incident.workload).slice(0, 5).forEach((p) => {
+          const ps = podSummary(p);
+          added['pod:' + ps.name] = ps;
+          add('kubernetes', 'pod_status', ps.name, ps);
+        });
+      }
+      break;
     case 'nodes': v = { nodes: nodesSummary(body) }; break;
     case 'pvc': v = pvcSummary(body); break;
     case 'metric':
@@ -239,7 +257,7 @@ for (const key of podKeys) {
     const lim = (p.containers.find((x) => x.name === c.name) || {}).resources;
     if (term && term.reason === 'OOMKilled') {
       const ml = lim && lim.limits && lim.limits.memory;
-      hint('oom_killed', 'resource', 'strong', `container ${c.name} was OOMKilled (exit ${term.exitCode})${ml ? ', memory limit ' + ml : ''}`, [ref]);
+      hint('oom_killed', 'memory', 'strong', `container ${c.name} was OOMKilled (exit ${term.exitCode})${ml ? ', memory limit ' + ml : ''}`, [ref]);
     } else if (waiting && /^(ErrImagePull|ImagePullBackOff|InvalidImageName)$/.test(waiting.reason || '')) {
       hint('image_pull_failed', 'deployment', 'strong', `container ${c.name} image ${c.image}: ${waiting.reason}: ${waiting.message || ''}`, [ref]);
     } else if (waiting && /^CreateContainer(Config)?Error$/.test(waiting.reason || '')) {
@@ -254,7 +272,7 @@ for (const key of podKeys) {
   if (sched) {
     const m = sched.message || '';
     hint('unschedulable', 'scheduling', 'strong', `${sched.reason}: ${m}`, [ref]);
-    if (/Insufficient (cpu|memory)/i.test(m)) hint('insufficient_resources', 'resource', 'strong', m.match(/Insufficient (cpu|memory)/i)[0] + ' on the nodes', [ref]);
+    if (/Insufficient (cpu|memory)/i.test(m)) hint('insufficient_resources', 'scheduling', 'strong', m.match(/Insufficient (cpu|memory)/i)[0] + ' on the nodes', [ref]);
     if (/untolerated taint/i.test(m)) hint('taint_not_tolerated', 'scheduling', 'strong', m, [ref]);
     if (/node affinity|node selector/i.test(m)) hint('node_selector_mismatch', 'scheduling', 'strong', m, [ref]);
     if (/unbound immediate PersistentVolumeClaims|persistentvolumeclaim ".*" not found/i.test(m)) hint('pvc_unbound', 'storage', 'strong', m, [ref]);
@@ -281,12 +299,19 @@ if (dep && dep.name) {
   if (dep.unavailable > 0) hint('replicas_unavailable', 'deployment', 'weak', `${dep.unavailable} of ${dep.replicas} replicas unavailable (${dep.updated} updated, ${dep.ready} ready)`, ['deployment:' + dep.name]);
 }
 const rs = added.replicasets && added.replicasets.replicasets;
+let rolloutChanged = false;   // a recent revision with a different image than the one before it
+let rollback = { available: false, from_revision: null, to_revision: null, age_minutes: null };   // is there something to roll back to
 if (rs && rs.length) {
+  const cur = rs[0];
+  const target = rs.slice(1).find((r) => JSON.stringify(r.images) !== JSON.stringify(cur.images));
+  rollback = { available: Boolean(target), from_revision: cur.revision, to_revision: target ? target.revision : null,
+               age_minutes: Math.max(0, Math.round((Date.now() - Date.parse(cur.created)) / 60000)) };
   const newest = rs[0], prev = rs[1];
   const ref = Date.parse(incident.started_at) || Date.now();
   const age = (ref - Date.parse(newest.created)) / 60000;
   if (age >= -5 && age <= RECENT_ROLLOUT_MIN) {
     const changed = prev && JSON.stringify(prev.images) !== JSON.stringify(newest.images);
+    rolloutChanged = Boolean(changed);
     hint('recent_rollout', 'deployment', 'strong',
       `revision ${newest.revision} was created ${Math.max(0, Math.round(age))} min before the incident` +
       (changed ? `; image changed from ${prev.images.join(',')} to ${newest.images.join(',')}` : ''), ['replicasets:' + incident.workload.split('/')[1]]);
@@ -300,19 +325,19 @@ const used = added['prom:memory-used'], limit = added['prom:memory-limit'];
 if (used && limit) {
   for (const u of used.series) {
     const l = limit.series.find((x) => x.metric.pod === u.metric.pod);
-    if (l && Number(l.value) > 0 && Number(u.value) / Number(l.value) > 0.9) {
-      hint('memory_near_limit', 'resource', 'weak', `pod ${u.metric.pod} uses ${Math.round(100 * Number(u.value) / Number(l.value))}% of its memory limit`, ['metric:memory-used', 'metric:memory-limit']);
+    if (l && Number(l.value) > 0 && Number(u.value) / Number(l.value) > MEMORY_NEAR_LIMIT) {
+      hint('memory_near_limit', 'memory', 'weak', `pod ${u.metric.pod} uses ${Math.round(100 * Number(u.value) / Number(l.value))}% of its memory limit`, ['metric:memory-used', 'metric:memory-limit']);
     }
   }
 }
-// CPU saturation (HighCPU): a pod at or above 80% of its CPU limit is the finding; throttling and the replica count are context.
+// CPU saturation (HighCPU): a pod at or above CPU_NEAR_LIMIT (default 80%) of its CPU limit is the finding; throttling and the replica count are context.
 const cpuUsed = added['prom:cpu-used'], cpuLimit = added['prom:cpu-limit'], cpuThrottle = added['prom:cpu-throttled'];
 if (cpuUsed && cpuLimit) {
   for (const u of cpuUsed.series) {
     const l = cpuLimit.series.find((x) => x.metric.pod === u.metric.pod);
-    if (l && Number(l.value) > 0 && Number(u.value) / Number(l.value) >= 0.8) {
+    if (l && Number(l.value) > 0 && Number(u.value) / Number(l.value) >= CPU_NEAR_LIMIT) {
       const t = cpuThrottle && cpuThrottle.series.find((x) => x.metric.pod === u.metric.pod);
-      hint('cpu_near_limit', 'resource', 'strong',
+      hint('cpu_near_limit', 'cpu', 'strong',
         `pod ${u.metric.pod} uses ${Math.round(100 * Number(u.value) / Number(l.value))}% of its CPU limit` +
         (t && Number.isFinite(Number(t.value)) ? `, throttled in ${Math.round(100 * Number(t.value))}% of periods` : '') +
         (added.deployment && added.deployment.replicas !== undefined ? `; deployment has ${added.deployment.replicas} replicas` : ''),
@@ -352,6 +377,13 @@ for (const [ref, lines] of logSources) {
 const seen = new Set();
 const ordered = hints.filter((h) => { const k = h.code + '|' + h.detail; if (seen.has(k)) return false; seen.add(k); return true; })
   .sort((a, b) => (a.strength === b.strength ? 0 : a.strength === 'strong' ? -1 : 1));
+// A recent rollout that changed the image (or a rollout that never finished), with an earlier revision to go back to, is the cause
+// worth acting on, ahead of the crash it produced: rolling back fixes it, a restart only brings the same broken revision back.
+const stalledRollout = hints.some((h) => h.code === 'progress_deadline_exceeded');
+if (rollback.available && (rolloutChanged || stalledRollout) && ordered.length && ordered[0].category === 'app_error') {
+  const i = ordered.findIndex((h) => h.category === 'deployment' && h.strength === 'strong');
+  if (i > 0) ordered.unshift(ordered.splice(i, 1)[0]);
+}
 const likely = ordered.length ? ordered[0].category : 'unknown';
 
 // ------------------------------------------------------------------ finish: redact, cap size, add the hints row
@@ -362,7 +394,7 @@ for (const row of rows) {
   if (size > MAX_PAYLOAD_CHARS) payload = { ref: payload.ref, truncated: true, original_chars: size, preview: JSON.stringify(payload).slice(0, 4000) };
   out.push({ source: row.source, kind: row.kind, payload, redacted: true });
 }
-out.push({ source: 'other', kind: 'hints', payload: redactDeep({ likely_category: likely, hints: ordered }), redacted: true });
+out.push({ source: 'other', kind: 'hints', payload: redactDeep({ likely_category: likely, hints: ordered, rollback }), redacted: true });
 
 return [{
   json: {

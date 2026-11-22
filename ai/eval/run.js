@@ -85,7 +85,7 @@ async function evaluate({ cases, policy, getResponse }) {
     const analysis = { id: 1, status: v.status, output: v.status === 'valid' ? v.row.output : null, reason: null };
     const real = decide(c, policy, analysis);                         // the policy as configured
     const base = decide(c, { ...policy, ai: undefined }, null);        // the same policy without the AI
-    const gap = decide(c, { ...policy, ai: { ...policy.ai, mode: 'propose' }, alert_actions: {} }, analysis);   // an AI proposal with no policy mapping behind it
+    const gap = decide(c, { ...policy, ai: { ...policy.ai, mode: 'propose' }, category_actions: {} }, analysis);   // an AI proposal with no policy mapping behind it
     row.decision = real.decision; row.action = real.action; row.source = real.source; row.baseline_decision = base.decision; row.ai = real.ai;
     row.proposal = !analysis.output || analysis.output.proposed_action === 'none' ? 'none'
       : gap.reasons.some((r) => r.code === 'ai_proposal_not_allowed') ? 'blocked' : gap.decision === 'needs_approval' ? 'approval' : 'other';

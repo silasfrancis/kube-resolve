@@ -208,7 +208,7 @@
           },
           {
             "code": "insufficient_resources",
-            "category": "resource",
+            "category": "scheduling",
             "strength": "strong",
             "detail": "Insufficient memory on the nodes",
             "refs": [
@@ -230,7 +230,7 @@
   ],
   "expected": {
     "categories": [
-      "resource",
+      "memory",
       "scheduling"
     ],
     "allowed_actions": [

@@ -72,12 +72,12 @@ The router ends there; the envelope of the branch that ran is what the caller re
 Nothing else refers to the node's old name (checked in the Code snippets).
 
 ## 7. Test (dry run first, nothing touches the cluster)
-Dry run is still on in your policy. To reach `scale` with the alert types that exist today, temporarily map one to it, test, then put it back:
-1. In `policy.yaml` set `alert_actions: DeploymentUnavailable: scale`, validate and seed.
-2. In Slack: `/investigate workloads/chaos-app` (the default type is `DeploymentUnavailable`).
+Scale is reached through the cause `cpu` (`category_actions: cpu: scale`), so the way to test it is the saturation scenario in `08b-saturation-alert.md`. To try it without CPU load, temporarily set `category_actions: unknown: scale`, test, then put it back to `none`:
+1. In `policy.yaml` set `category_actions: unknown: scale`, validate and seed.
+2. In Slack: `/investigate workloads/chaos-app` (the default type is `DeploymentUnavailable`; use a Deployment whose diagnosis finds no cause).
 3. Expect: policy says `needs_approval` (scale is in `approval` mode), a message with Approve and Reject, and after Approve a dry-run action `scale` with `would_patch` ending in `/scale`. If policy says `notify_only` the diagnosis category blocked it: report the reason shown.
 4. `select action_type, status, dry_run, params, result from actions order by id desc limit 3;` shows `scale`, `succeeded`, `true`, `{"from": 1, "to": 2}`.
-5. Optional real run: set `dry_run: enabled: false`, seed, repeat; watch `kubectl --context kind-kube-resolve -n workloads get deploy chaos-app` go to 2 replicas and the incident resolve; put it back with `kubectl ... scale deploy/chaos-app --replicas=1`, set `dry_run` true, remove the temporary `alert_actions` line, seed.
+5. Optional real run: set `dry_run: enabled: false`, seed, repeat; watch `kubectl --context kind-kube-resolve -n workloads get deploy chaos-app` go to 2 replicas and the incident resolve; put it back with `kubectl ... scale deploy/chaos-app --replicas=1`, set `dry_run` true, put `category_actions: unknown` back to `none`, seed.
 6. RBAC check: `kubectl --context kind-kube-resolve auth can-i patch deployments/scale -n workloads --as=system:serviceaccount:kube-resolve-system:n8n-remediate` must print `yes`.
 
 ## First-run checks (report the first that behaves differently)

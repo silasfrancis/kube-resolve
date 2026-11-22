@@ -7,11 +7,11 @@ const S = $('Settings').first().json.data;   // workflow 17 settings (the node i
 const PROM = S.prometheus.url;
 const K8S = S.cluster.api_url;
 const NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
-const WINDOW_MIN = 3;    // "no restarts in the last 3 minutes" counts as stable
 
 const row = $input.first().json;
 const cfg = $('Config').first().json.data.policy;
 const verify = cfg.verify || {};
+const WINDOW_MIN = Number.isInteger(verify.stable_minutes) && verify.stable_minutes >= 1 && verify.stable_minutes <= 30 ? verify.stable_minutes : 3;   // policy verify.stable_minutes: "no restarts in the last N minutes" counts as stable
 const [kind, name] = String(row.workload).split('/');
 if (kind !== 'deployment' || !NAME.test(name || '') || !NAME.test(row.namespace || '')) {
   throw new Error('cannot verify: not a valid deployment: ' + row.namespace + '/' + row.workload);

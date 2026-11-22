@@ -1,6 +1,6 @@
 # Out-of-memory scenario. One replica with the 64Mi limit of chaos-app. k6 calls /leak?mb=N in steps until the container
 # passes the limit and is OOMKilled (exit 137), restarts, and the alert KRContainerOOMKilled fires.
-# The policy proposes no action for OOMKilled (alert_actions: OOMKilled: none), so the incident ends in a notification
+# The policy proposes no action for OOMKilled (category_actions: memory: none), so the incident ends in a notification
 # with the diagnosis. The pod is left unusable for another test while it keeps being killed: remove it before the next scenario.
 apiVersion: apps/v1
 kind: Deployment

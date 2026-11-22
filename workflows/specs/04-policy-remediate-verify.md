@@ -1,7 +1,7 @@
 # Workflows `13 config`, `05 policy`, `08 remediate-restart`, `09 verify` and the kill switch
 
 How a diagnosed incident becomes a safe, bounded, verified action. The proposed
-action comes from `alert_actions` in `policies/kube-resolve/policy.yaml` (the AI's part is in `06-ai-analyze.md`). All rules live in that file, never in a node.
+action comes from `category_actions` in `policies/kube-resolve/policy.yaml`: the alert type only starts the investigation, the cause the diagnosis finds picks the action (the AI's part is in `06-ai-analyze.md`). All rules live in that file, never in a node.
 
 ```
 02 orchestrator ──> 05 policy ──┬─ auto_remediate ──> 08 remediate-restart ──> 09 verify ──> resolved | escalated
@@ -52,12 +52,12 @@ Postgres gives `policy` back as an object. If a node later complains that it is 
 | 6 | `Return` | Code | `return [{ json: { ok: true, data: $('Decide').first().json, error: null } }];` |
 
 Decisions: `auto_remediate`, `needs_approval`, `notify_only`, `escalate`. Every rule that said no is in `reasons`
-(`kill_switch`, `incident_not_open`, `no_action_for_alert_type`, `action_disabled`, `not_allowlisted`, `not_a_deployment`,
+(`kill_switch`, `incident_not_open`, `no_action_for_category`, `action_disabled`, `not_allowlisted`, `not_a_deployment`,
 `cause_not_fixable_by_action`, `cooldown`, `max_attempts`, `mode_notify_only`). The SQL guard uses the same codes
 (`kill_switch`, `incident_not_open`, `action_disabled`, `not_allowlisted`, `cooldown`, `max_attempts`). The decision is written to the timeline
 by `Record decision`, which also moves a still-`investigating` incident to `analyzed`.
 
-The diagnosis counts: a restart is refused when the hints say the cause is `config`, `deployment`, `resource`, `storage`
+The diagnosis counts: a restart is refused when the hints say the cause is `config`, `deployment`, `cpu`, `memory`, `storage`
 or `scheduling` (a restart does not fix a missing secret, a bad image, a memory limit or a full node).
 
 ## `08 remediate-restart`

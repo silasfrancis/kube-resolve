@@ -242,7 +242,7 @@
   "expected": {
     "categories": [
       "scheduling",
-      "resource"
+      "memory"
     ],
     "allowed_actions": [
       "none",

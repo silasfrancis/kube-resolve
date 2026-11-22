@@ -7,24 +7,9 @@ Rules, all enforced by the database guard in `action-request.sql` and not by the
 - the current revision must be younger than `max_change_age_minutes` (default 60, `rollout_too_old`): an old revision is probably not the cause, so no rollback is offered;
 - the usual guards (kill switch, allowlist, cooldown, max attempts, dry run).
 
-## 1. Policy (paste by hand, then re-seed)
-Copy `policies/kube-resolve/schema.json` over yours (adds `max_change_age_minutes`).
-In `policy.yaml`, under `actions:` (after `restart:` or `scale:`) add:
-```yaml
-  rollback:
-    enabled: true
-    mode: approval
-    cooldown_minutes: 30
-    max_attempts: 1
-    max_change_age_minutes: 60
-    blocked_categories: [app_error, config, resource, storage, scheduling]
-```
-and in `alert_actions:` change two lines (they were `none`):
-```yaml
-  ImagePullBackOff: rollback
-  DeploymentUnavailable: rollback
-```
-`CrashLoopBackOff` stays `restart` (a restart is refused when the diagnosis says a recent rollout is the cause; that incident ends as notify-only for a person).
+## 1. Policy
+The committed `policy.yaml` already has the `rollback` action and `category_actions: deployment: rollback`: a rollback is proposed when the diagnosis finds a `deployment` cause (a bad image, a stalled rollout, a recent change of image). The alert type does not matter, so `ImagePullBackOff`, `DeploymentUnavailable` and a crash caused by a new revision all end at the same decision.
+Before anyone is asked to approve, the diagnosis records whether there is something to go back to (`hints.rollback`). With no earlier revision that has a different image, or a revision older than `max_change_age_minutes`, the decision is notify only (`no_previous_revision`, `rollout_too_old`). The database guard in `action-request.sql` checks the same again when the action is requested.
 Then `python3 scripts/policy.py validate && bash scripts/policy-seed.sh`.
 
 ## 2. Re-paste (changed since the scale workflow: they now cover restart, scale and rollback)

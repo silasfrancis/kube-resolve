@@ -1,6 +1,6 @@
 # `HighCPU` alert type (saturation), end to end
 
-This makes `scale` reachable from a real alert: a pod using 80% or more of its CPU limit for 3 minutes becomes an incident of type `HighCPU`,
+This makes `scale` reachable from a real alert: a pod using 80% or more of its CPU limit for 3 minutes (the threshold of the `KRHighCPU` alert in `alert-rules.yaml`) becomes an incident of type `HighCPU`,
 is diagnosed with CPU evidence, policy sends `scale` for approval, and `09 verify` checks the alert clears.
 No new workflow: `03 diagnose` already handles every alert type in its two Code snippets.
 
@@ -18,7 +18,7 @@ Expected: `KRHighCPU`. Pods without a CPU limit never match (no ratio), and the 
 
 ## 2. Policy
 - Copy `policies/kube-resolve/schema.json` over yours (adds `HighCPU` to the alert types).
-- In `policies/kube-resolve/policy.yaml`, under `alert_actions:` add the line `  HighCPU: scale`. **Remove** the temporary `DeploymentUnavailable: scale` line from the scale test in `08-remediate-scale.md` (it goes back to `none`).
+- `policies/kube-resolve/policy.yaml` already maps the cause `cpu` to `scale` (`category_actions`). If you set a temporary `unknown: scale` for the scale test in `08-remediate-scale.md`, put it back to `none`.
 - `python3 scripts/policy.py validate && bash scripts/policy-seed.sh`
 
 ## 3. Re-paste three snippets (no new nodes)
@@ -28,7 +28,7 @@ Expected: `KRHighCPU`. Pods without a CPU limit never match (no ratio), and the 
 | `03 diagnose` | `Build evidence` | `workflows/code/7-diagnose-evidence.js` (adds the `cpu_near_limit` hint) |
 | `15 slack-investigate` | `Parse command` | `workflows/code/16-investigate-parse.js` (adds `HighCPU` to the types `/investigate` accepts) |
 The new evidence: the Deployment and its replica count, ReplicaSets, events, the pods, CPU use per pod, CPU limit per pod, the share of throttled periods, restarts and app logs.
-The hint `cpu_near_limit` (category `resource`) appears when a pod is at 80% or more of its limit. If a strong **recent rollout** hint is also present, the diagnosis category can become `deployment`, and then policy refuses `scale` (more replicas do not fix a bad release). That is intended.
+The hint `cpu_near_limit` (category `cpu`) appears when a pod is at or above `diagnosis.cpu_near_limit_ratio` (default 0.8, in `17 settings`) of its limit; keep it at or below the alert threshold. If a strong **recent rollout** hint is also present, the diagnosis category can become `deployment`, and then policy refuses `scale` (more replicas do not fix a bad release). That is intended.
 
 ## 4. Run the demo
 Deploy `k8s/manifests/workloads/chaos-app-cpu.yaml` (one replica, CPU limit 250m, its own Service) and send steady traffic to its `/work` endpoint with k6 from the `k6` namespace (see `09c-k6.md`). There is no shell script for this any more.

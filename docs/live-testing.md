@@ -14,6 +14,7 @@ task dc -- exec postgres psql -U postgres -d incidents -c "select occurred_at,ev
 ```
 
 Facts the stages rely on:
+- The alert type only starts the investigation. The cause the diagnosis finds (`app_error`, `deployment`, `cpu`, `memory`, ...) picks the action (`category_actions` in `policy.yaml`), so `DeploymentUnavailable` and `CrashLoopBackOff` for the same crash both end at a restart.
 - Alertmanager groups by `alertname` and `namespace`, and repeats every 4 hours.
 - With `dry_run` on, an action is recorded as `succeeded` with `dry_run = true`, nothing is sent to Kubernetes, the incident goes back to `analyzed`, and an approval is used up by the dry run.
 - An inhibit rule mutes `DeploymentUnavailable` while a pod alert fires in the same namespace, so keep one scenario running at a time.
@@ -58,8 +59,9 @@ For every scenario: `task workload:up NAME=<manifest>` (and `task k6:run SCENARI
 
 | Scenario | Manifest / k6 | Alert (`for`) | Policy decision to expect |
 |---|---|---|---|
-| Bad image | `chaos-app-bad-image` | `KRImagePullBackOff` (2 min) | `rollback`, needs approval. A real rollback is refused (`no_previous_revision`): this is the refusal test |
-| Crash loop | `chaos-app-crash` + k6 `crash` | `KRPodCrashLooping` (2 min; the kubelet back-off can make a run take 20+ minutes) | `restart`, automatic (recorded as a dry run) |
+| Bad image, no earlier revision | `chaos-app-bad-image` | `KRImagePullBackOff` (2 min) | notify only, reason `no_previous_revision` (nothing to roll back to, so nobody is asked to approve): this is the refusal test |
+| Bad image on a Deployment with history | `chaos-app` running, then `kubectl -n workloads set image deployment/chaos-app chaos-app=silasfrancis/chaos-app:1.0.2-does-not-exist` | `KRImagePullBackOff` (2 min) | `rollback`, needs approval. The rollback goes through, and the Deployment returns to the earlier image |
+| Crash loop | `chaos-app-crash` + k6 `crash` | `KRPodCrashLooping` (2 min; the kubelet back-off can make a run take 20+ minutes) | `restart`, automatic (findings `app_error`; recorded as a dry run) |
 | OOM | `chaos-app-oom` + k6 `oom` | `KRContainerOOMKilled` (immediate) | notify only |
 | PVC pending | `chaos-app-pvc` | `KRPVCPending` (5 min), probably `KRPodPending` too (two incidents expected, unverified) | notify only |
 | Bad rollout | `chaos-app` running, k6 `rollout`, then `workload:up NAME=chaos-app-bad-rollout` | `KRDeploymentUnavailable` (3 min) | `rollback`, needs approval. This is the successful rollback path. Applying the manifest resets replicas to 2 |
@@ -68,7 +70,7 @@ For every scenario: `task workload:up NAME=<manifest>` (and `task k6:run SCENARI
 What to check in each:
 - The incident moves through the expected states.
 - Slack shows the observed evidence and the AI hypothesis in separate sections.
-- The AI category fits the scenario. A `config` or `resource` category on a crash blocks the restart.
+- The AI category fits the scenario. The action follows the cause the findings name (`category_actions`), whatever the alert type. The AI only adds a block when it is highly confident and agrees with the findings; when they differ, Slack shows both views.
 - The action row exists with `dry_run = true`.
 - The Slack thread under the alert tells the same story, in order: investigation, evidence, AI, decision, approval, action, verification, final status.
 

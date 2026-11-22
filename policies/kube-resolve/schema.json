@@ -5,9 +5,9 @@
   "type": "object",
   "x-seed-keep-existing": ["kill_switch"],
   "x-references": [
-    { "from": "alert_actions", "values_in_keys_of": "actions", "except": ["none"] }
+    { "from": "category_actions", "values_in_keys_of": "actions", "except": ["none"] }
   ],
-  "required": ["dry_run", "kill_switch", "allowed_workloads", "actions", "alert_actions", "verify", "approvals", "escalation", "never_automate"],
+  "required": ["dry_run", "kill_switch", "allowed_workloads", "actions", "category_actions", "verify", "approvals", "escalation", "never_automate"],
   "additionalProperties": false,
   "properties": {
     "dry_run": {
@@ -70,7 +70,7 @@
           "max_change_age_minutes": { "type": "integer", "minimum": 1, "maximum": 1440 },
           "blocked_categories": {
             "type": "array",
-            "items": { "enum": ["app_error", "config", "scheduling", "storage", "resource", "deployment", "unknown"] }
+            "items": { "enum": ["app_error", "config", "scheduling", "storage", "cpu", "memory", "deployment", "unknown"] }
           }
         }
       },
@@ -81,11 +81,12 @@
         }
       ]
     },
-    "alert_actions": {
+    "category_actions": {
       "type": "object",
+      "description": "Which action is proposed for which cause (the category the diagnosis finds). The alert type only starts the investigation.",
       "propertyNames": {
-        "enum": ["CrashLoopBackOff", "ImagePullBackOff", "OOMKilled", "PodPending", "DeploymentUnavailable", "PVCPending", "NodeNotReady", "NodePressure", "HighCPU"],
-        "x-errors": { "enum": "unknown alert type" }
+        "enum": ["app_error", "config", "scheduling", "storage", "cpu", "memory", "deployment", "unknown"],
+        "x-errors": { "enum": "unknown category" }
       },
       "additionalProperties": { "enum": ["none", "restart", "scale", "rollback", "diagnostic_job"] }
     },
@@ -95,7 +96,8 @@
       "additionalProperties": false,
       "properties": {
         "deadline_minutes": { "type": "integer", "minimum": 1 },
-        "poll_seconds": { "type": "integer", "minimum": 5 }
+        "poll_seconds": { "type": "integer", "minimum": 5 },
+        "stable_minutes": { "type": "integer", "minimum": 1, "maximum": 30 }
       }
     },
     "approvals": {

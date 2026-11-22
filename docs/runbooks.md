@@ -28,18 +28,18 @@ A restart is refused when the evidence says the cause is config, deployment, res
 
 ## CrashLoopBackOff
 **Means:** a container keeps exiting and the kubelet backs off between restarts.
-**KubeResolve:** restarts the Deployment automatically if the diagnosis does not point at config, deployment, resource, storage or scheduling. Cooldown 15 minutes, at most 2 attempts, then it escalates.
+**KubeResolve:** restarts the Deployment automatically if the diagnosis does not point at config, deployment, cpu, memory, storage or scheduling (the action follows the cause the diagnosis finds, not the alert type). Cooldown 15 minutes, at most 2 attempts, then it escalates.
 **Check:** `logs <pod> --previous` for the exit reason; missing Secret or ConfigMap in `describe pod`; a recent rollout. A restart does not fix a missing secret or a bad image: if the cause is one of those, the restart is blocked and the incident stays `analyzed`.
 **Done when:** `09 verify` sees the action applied, pods Ready, restart counts stable, and the alert cleared.
 
 ## ImagePullBackOff
 **Means:** the image cannot be pulled (wrong tag, missing image, registry access).
-**KubeResolve:** proposes a rollback and asks for approval. A rollback needs an older ReplicaSet with different containers; on a Deployment that never had a good revision the guard refuses (`no_previous_revision`) and the incident needs a human.
+**KubeResolve:** the cause is `deployment`, so it proposes a rollback and asks for approval, but only when there is an older ReplicaSet with a different image to go back to. On a Deployment that never had a good revision nobody is asked: the incident is reported (`no_previous_revision`) and needs a human.
 **Check:** the image name in `describe pod`; the tag exists in the registry; the kind node can reach the registry.
 
 ## OOMKilled
 **Means:** a container exceeded its memory limit.
-**KubeResolve:** notify only. The diagnosis names the cause; it does not change limits.
+**KubeResolve:** the cause is `memory`: notify only. The diagnosis names the cause; it does not change limits, and a restart or more replicas would not give a container more memory.
 **Check:** `describe pod` (last state `OOMKilled`, exit code 137), memory limit versus usage in Grafana, recent traffic. The fix is a limit or code change, done by a person.
 
 ## PodPending
@@ -49,7 +49,7 @@ A restart is refused when the evidence says the cause is config, deployment, res
 
 ## DeploymentUnavailable
 **Means:** a Deployment has unavailable replicas or a stalled rollout.
-**KubeResolve:** proposes a rollback with approval. The rollback guard refuses when the current revision is older than `max_change_age_minutes` (60), because then it is probably not a bad rollout.
+**KubeResolve:** looks at the pods' container status as well. A crash with no recent change is `app_error` and gets a restart. A recent change of image, or a rollout that never finished, is `deployment` and gets a rollback proposal with approval. The rollback is not offered when the current revision is older than `max_change_age_minutes` (60), because then it is probably not a bad rollout.
 **Check:** `kubectl -n workloads rollout status deployment/<deployment>`; the revision history; the pod's readiness probe.
 
 ## PVCPending
@@ -58,7 +58,7 @@ A restart is refused when the evidence says the cause is config, deployment, res
 **Check:** `describe pvc`; the StorageClass exists; a provisioner is running.
 
 ## HighCPU
-**Means:** a pod is above 80% of its CPU limit for 3 minutes.
+**Means:** a pod is above 80% of its CPU limit for 3 minutes (`KRHighCPU` in `alert-rules.yaml`; the diagnosis threshold is `diagnosis.cpu_near_limit_ratio` in `17 settings`).
 **KubeResolve:** proposes a scale-up with approval: one step up (1 replica), never above `max_replicas` (4). Scale down is never automated.
 **Check:** the CPU graph in Grafana and the request rate; whether the HPA or the limit is the real problem. After the action, `09 verify` checks that the new replicas are Ready and the alert clears.
 

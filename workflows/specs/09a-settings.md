@@ -7,7 +7,7 @@ Change a URL there and nothing else needs editing.
 
 Not a secret manager. Tokens, signing secrets and API keys stay in n8n credentials: values in a Set node appear in
 execution history and in the workflow exports that go to Git. Approver member IDs stay in `policy.approvals.approvers`
-(one source of truth, not two). Tuning constants used by a single snippet (for example `MAX_PODS`) stay in that snippet.
+(one source of truth, not two). The rules for what may be done (cooldowns, the rollback age limit, replica bounds, approval expiry, the verify window) are in `policy.yaml`, because the database guards read them there; `docs/configuration.md` lists where every value lives. The diagnosis thresholds (CPU and memory share, the recent-rollout window, log and event limits) are in the `diagnosis` group below.
 
 ## 1. Build `17 settings` (new workflow)
 
@@ -25,6 +25,7 @@ JSON for `Values` (replace the two marked values with the ones already in your `
   "prometheus": { "url": "http://kube-resolve-control-plane:30090" },
   "loki":       { "url": "http://kube-resolve-control-plane:30310" },
   "incident":   { "reopen_window_minutes": 30 },
+  "diagnosis":  { "lookback_minutes": 30, "recent_rollout_minutes": 30, "cpu_near_limit_ratio": 0.8, "memory_near_limit_ratio": 0.9, "max_pods": 3, "log_tail_lines": 200, "max_log_lines": 100, "max_log_bytes": 8000, "max_events": 15 },
   "slack":      { "alerts_channel_id": "REPLACE with your real channel ID" },
   "urls":       { "grafana_public": "REPLACE with your real Grafana URL", "prometheus_public": "" }
 }
@@ -55,6 +56,27 @@ that must change. Do them one at a time, in this order, and run each once before
 
 `01` goes last because it is the front door. `15` answers Slack within 3 seconds and now makes one more sub-workflow call
 before it answers (a few tens of milliseconds, but watch the first real `/investigate`).
+
+## 2b. The `diagnosis` group
+Optional. Every key may be left out: the snippet then uses the default in the table. `Check and return` rejects a value outside its range (`Settings invalid: diagnosis.<key>: ...`), and a snippet that still gets a bad value falls back to its default.
+
+| Key | Default | Range | What it does | Read by |
+|---|---|---|---|---|
+| `lookback_minutes` | 30 | 5 to 240 | window for the restart count and the logs | `03 diagnose`, `Plan requests` |
+| `recent_rollout_minutes` | 30 | 1 to 1440 | a revision this young counts as a recent rollout (hint `recent_rollout`) | `03 diagnose`, `Build evidence` |
+| `cpu_near_limit_ratio` | 0.8 | 0.1 to 1 | a pod at or above this share of its CPU limit is saturated (hint `cpu_near_limit`, cause `cpu`) | `Build evidence` |
+| `memory_near_limit_ratio` | 0.9 | 0.1 to 1 | a pod above this share of its memory limit is near it (hint `memory_near_limit`, cause `memory`) | `Build evidence` |
+| `max_pods` | 3 | 1 to 10 | pods investigated one by one | `Plan requests` |
+| `log_tail_lines` | 200 | 20 to 2000 | lines read from each pod's log | `Plan requests` |
+| `max_log_lines` | 100 | 10 to 1000 | log lines asked from Loki and kept | `Plan requests`, `Build evidence` |
+| `max_log_bytes` | 8000 | 1000 to 100000 | size cap of one stored log | `Build evidence` |
+| `max_events` | 15 | 1 to 100 | Kubernetes events kept | `Build evidence` |
+
+Two values depend on others, so change them together:
+- `cpu_near_limit_ratio` should not be higher than the threshold of the `KRHighCPU` alert in `k8s/manifests/monitoring/alert-rules.yaml` (0.8). Otherwise the alert fires, the diagnosis does not see saturation, and the cause becomes `unknown`.
+- `recent_rollout_minutes` (is this a rollout?) and `max_change_age_minutes` in `policy.yaml` (how old a rollout may be and still be rolled back, 60) are different questions. A rollout older than `recent_rollout_minutes` is no longer treated as the cause of a crash.
+
+After editing `Values` in `17 settings`, nothing else needs pasting: the next diagnosis picks the new numbers up.
 
 ## 3. Failure behaviour
 

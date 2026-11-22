@@ -9,8 +9,13 @@ const S = $('Settings').first().json.data;   // workflow 17 settings (the node i
 const K8S = S.cluster.api_url;
 const PROM = S.prometheus.url;
 const LOKI = S.loki.url;
-const MAX_PODS = 3;            // pods investigated one by one; the namespace pod list covers the rest
-const LOOKBACK_MIN = 30;       // metric and log window
+// Tuning values come from the `diagnosis` group of workflow 17 settings; the numbers here are only the defaults.
+const D = S.diagnosis || {};
+const tune = (v, def, min, max) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : def);   // a missing or invalid setting keeps the default
+const MAX_PODS = tune(D.max_pods, 3, 1, 10);                 // pods investigated one by one; the namespace pod list covers the rest
+const LOOKBACK_MIN = tune(D.lookback_minutes, 30, 5, 240);     // metric and log window
+const LOG_TAIL_LINES = tune(D.log_tail_lines, 200, 20, 2000);  // lines read from each pod's log
+const LOKI_LIMIT = tune(D.max_log_lines, 100, 10, 1000);       // lines asked from Loki
 
 const inc = $input.first().json;
 const NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;   // no dots: names go into PromQL and LogQL regexes
@@ -34,7 +39,7 @@ const loki = (ref, q) => {
   const end = Date.now();
   const start = end - LOOKBACK_MIN * 60 * 1000;
   reqs.push({ key: 'loki:' + ref, kind: 'loki_logs', ref, target: 'metrics', source: 'loki', expects: 'json',
-    url: LOKI + '/loki/api/v1/query_range?query=' + encodeURIComponent(q) + '&limit=100&direction=backward&start=' + start + '000000&end=' + end + '000000' });
+    url: LOKI + '/loki/api/v1/query_range?query=' + encodeURIComponent(q) + '&limit=' + LOKI_LIMIT + '&direction=backward&start=' + start + '000000&end=' + end + '000000' });
 };
 const evq = (obj) => `/api/v1/namespaces/${ns}/events?fieldSelector=${encodeURIComponent('involvedObject.name=' + obj)}`;
 
@@ -47,8 +52,8 @@ if (POD_TYPES.includes(type)) {
     k8s('events:' + p, 'events', p, evq(p));
     if (type === 'CrashLoopBackOff' || type === 'OOMKilled') {
       // No container parameter: fine for single-container pods; a multi-container pod answers 400 and is recorded as such.
-      text('logs:' + p, 'logs_current', p, `/api/v1/namespaces/${ns}/pods/${p}/log?tailLines=200`);
-      text('logs-previous:' + p, 'logs_previous', p, `/api/v1/namespaces/${ns}/pods/${p}/log?tailLines=200&previous=true`);
+      text('logs:' + p, 'logs_current', p, `/api/v1/namespaces/${ns}/pods/${p}/log?tailLines=${LOG_TAIL_LINES}`);
+      text('logs-previous:' + p, 'logs_previous', p, `/api/v1/namespaces/${ns}/pods/${p}/log?tailLines=${LOG_TAIL_LINES}&previous=true`);
     }
   }
   k8s('namespace-pods', 'namespace_pods', ns, `/api/v1/namespaces/${ns}/pods`);

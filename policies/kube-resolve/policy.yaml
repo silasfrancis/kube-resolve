@@ -34,7 +34,8 @@ allowed_workloads:
 #   blocked_categories: do not use this action when the cause of the incident is one of these categories.
 #
 # The categories, and what each one means. A cause is placed in one of them by the diagnosis findings (rule based, from
-# the evidence 03 diagnose collects) and, separately, by the AI. They are the same seven words in both places:
+# the evidence 03 diagnose collects) and, separately, by the AI. They are the same eight words in both places. The
+# `category_actions` heading below says which action each cause gets:
 #
 #   app_error   The application itself misbehaves: it crashes with a non-zero exit code, exits and is restarted, fails its
 #               health probe, or logs errors, while the Kubernetes side (image, config, resources, volumes, node) is fine.
@@ -46,17 +47,22 @@ allowed_workloads:
 #               ImagePullBackOff), a rollout that never finished (ProgressDeadlineExceeded), a new revision whose pods do
 #               not become ready. Rolling back to the previous revision fixes it. A restart brings the same broken
 #               revision back up.
-#   resource    The workload or the nodes run out of CPU or memory: OOMKilled, a container at its memory or CPU limit,
-#               "Insufficient cpu/memory" on the nodes. A restart only helps for a moment. Scaling up fixes CPU load;
-#               an OOM needs a higher memory limit, which is a change for a person to make.
+#   cpu         A pod is at or near its CPU limit and is throttled: the workload is under more load than it has CPU for.
+#               Adding replicas spreads the load, so scale-up fixes it. A restart does not.
+#   memory      A container is OOMKilled, or sits at its memory limit. A restart only helps for a moment and scaling up does
+#               not give any container more memory. The fix is a higher memory limit, which is a change for a person to make
+#               and is never automated.
 #   storage     Volumes: a PersistentVolumeClaim that is Pending or unbound, a missing PVC or StorageClass, a volume that
-#               cannot be mounted or attached. None of the three actions fixes this, and it is never automated.
+#               cannot be mounted or attached. None of the actions fixes this, and it is never automated.
 #   scheduling  The pod cannot be placed on a node: an untolerated taint, a node selector or affinity that matches no
-#               node, nodes that are NotReady, no node with room. Restarting does not help, scaling up makes it worse.
+#               node, nodes that are NotReady, "Insufficient cpu/memory" on every node. Restarting does not help, scaling up
+#               makes it worse.
 #   unknown     Not enough evidence, or signals that point in different directions. `unknown` never blocks an action by
 #               itself; only the other rules (allowlist, cooldown, attempts, mode) apply.
 #
-# So an action is blocked for the categories it cannot fix. Read each list as "does not fix this cause".
+# So an action is blocked for the categories it cannot fix. Read each list as "does not fix this cause". The action for a
+# category comes from `category_actions`; blocked_categories is the second line of defence, and what the AI's own category
+# (and an AI proposal) is checked against.
 actions:
   restart:
     enabled: true
@@ -64,7 +70,7 @@ actions:
     cooldown_minutes: 15
     max_attempts: 2
     # Fixes: app_error (and unknown). It is the only action that runs without approval.
-    blocked_categories: [config, deployment, resource, storage, scheduling]
+    blocked_categories: [config, deployment, cpu, memory, storage, scheduling]
   # Scale up by `step` replicas at a time, never above max_replicas (and never below min_replicas). The bounds are
   # enforced by the database guard as well. Scaling down is never automated.
   scale:
@@ -75,8 +81,8 @@ actions:
     min_replicas: 1
     max_replicas: 4
     step: 1
-    # Fixes: resource (CPU saturation: more replicas share the load), and unknown.
-    blocked_categories: [app_error, config, deployment, storage, scheduling]
+    # Fixes: cpu (more replicas share the load). Never used for memory: a new replica has the same memory limit.
+    blocked_categories: [app_error, config, deployment, memory, storage, scheduling]
   rollback:
     enabled: true
     mode: approval
@@ -84,23 +90,28 @@ actions:
     max_attempts: 1
     max_change_age_minutes: 60
     # Fixes: deployment (a bad image or a bad rollout), and unknown. Only a change younger than max_change_age_minutes
-    # is rolled back, and only to the previous revision.
-    blocked_categories: [app_error, config, resource, storage, scheduling]
+    # is rolled back, and only to the previous revision. When there is no earlier revision with a different image (or the
+    # change is too old) nobody is asked to approve: the incident is only reported.
+    blocked_categories: [app_error, config, cpu, memory, storage, scheduling]
 
-# Which action is proposed for which alert type until the AI proposes one. Missing or `none` = notify only.
-alert_actions:
-  CrashLoopBackOff: restart
-  ImagePullBackOff: rollback
-  OOMKilled: none
-  PodPending: none
-  DeploymentUnavailable: rollback
-  PVCPending: none
-  HighCPU: scale
+# Which action is proposed for which cause. The alert type (CrashLoopBackOff, DeploymentUnavailable, ...) only starts the
+# investigation; the diagnosis findings (03 diagnose) then name the cause, and the cause picks the action, so two alerts for
+# the same fault end at the same decision. Missing or `none` = notify only. The categories are explained above.
+category_actions:
+  app_error: restart       # the application misbehaves: restart is automatic (mode of `restart` above)
+  deployment: rollback     # a bad image or a bad rollout: needs approval, and an earlier revision to go back to
+  cpu: scale               # CPU saturation: needs approval
+  memory: none             # OOMKilled or at the memory limit: a person raises the limit
+  config: none             # wrong or missing configuration: a person fixes it
+  storage: none
+  scheduling: none
+  unknown: none            # not enough evidence
 
 # How long 09 verify waits for recovery, and how often it checks.
 verify:
   deadline_minutes: 5
   poll_seconds: 30
+  stable_minutes: 3       # "no container restarts in the last N minutes" counts as stable
 
 # Slack approvals. approvers are Slack member IDs (profile, three dots, Copy member ID). The same list may run /investigate.
 # An empty list means no approval can be requested (the incident stays at analyzed and Slack says so) and nobody can run /investigate.
@@ -123,7 +134,7 @@ escalation:
 #     findings name different causes, or the AI is less confident than min_confidence, the findings and the rules decide,
 #     and the person sees the AI's view as well.
 #   mode advisory: the AI is shown in Slack and may only add a block as described above.
-#   mode propose : additionally, when alert_actions has no action for the alert type, the AI may propose one. A proposal
+#   mode propose : additionally, when category_actions has no action for the cause, the AI may propose one. A proposal
 #                  from the AI is never automatic: it always goes to a person for approval, and every guard still applies.
 # min_confidence: low, medium or high. An analysis below this level is shown but ignored by policy. `high` keeps the AI out
 # of the decision unless it is sure. The limits are checked in the database before every call, so the free tier is not hit

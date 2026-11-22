@@ -75,7 +75,7 @@ Needs a Linux host (the project runs on an Oracle Always Free ARM VM), Docker, a
 | `slack/` | Slack app manifest and setup |
 | `scripts/` | VM setup, backups, policy tooling |
 | `tests/` | the end-to-end demo |
-| `docs/` | architecture, design decisions, runbooks, operations notes |
+| `docs/` | architecture, design decisions, runbooks, operations notes, [`configuration.md`](docs/configuration.md) (where to change what) |
 
 ## Documentation
 

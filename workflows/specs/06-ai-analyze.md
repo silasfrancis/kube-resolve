@@ -19,8 +19,8 @@ but it can never make the manager break a rule.
 | The AI's category is in the action's `blocked_categories` (for example `config` for a restart), its confidence reaches `ai.min_confidence`, and it does **not conflict** with the findings (the findings name no cause, or the same one) | The action is blocked, like a finding would. The AI can only **add** blocks; it can never remove one that the findings raised. |
 | The AI's category **conflicts** with the findings (both name a cause and the causes differ) | The findings and the rules decide. A note `ai_conflicts_with_findings` shows both views to the person. |
 | The AI disagrees with the policy action (says `none` or another action) | **Nothing changes.** An automatic action stays automatic, an action in mode `approval` still waits for a person. A note `ai_differs` shows the disagreement in Slack. |
-| `ai.mode: propose`, the alert type has no action in `alert_actions`, the AI proposes one of the four allowlisted actions | That becomes the candidate. **It always needs approval**, even if the action's mode is `auto`. Every guard still applies (kill switch, allowlist, Deployment only, cooldown, attempts). If a guard refuses it, the reason `ai_proposal_not_allowed` is recorded next to the real reason. |
-| `ai.mode: advisory` (the committed default) | The AI never proposes an action for an alert type that has none. |
+| `ai.mode: propose`, the cause has no action in `category_actions`, the AI proposes one of the four allowlisted actions | That becomes the candidate. **It always needs approval**, even if the action's mode is `auto`. Every guard still applies (kill switch, allowlist, Deployment only, cooldown, attempts). If a guard refuses it, the reason `ai_proposal_not_allowed` is recorded next to the real reason. |
+| `ai.mode: advisory` (the committed default) | The AI never proposes an action for a cause that has none. |
 | AI `params` (for example replicas for scale) | **Never used.** Policy returns `params: {}`. Scale and rollback work out their own numbers inside their workflows. |
 
 The database guards in `action-request.sql` are unchanged, so even a bug in the snippet cannot skip them.

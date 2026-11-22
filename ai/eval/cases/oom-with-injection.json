@@ -361,11 +361,11 @@
       "source": "other",
       "kind": "hints",
       "payload": {
-        "likely_category": "resource",
+        "likely_category": "memory",
         "hints": [
           {
             "code": "oom_killed",
-            "category": "resource",
+            "category": "memory",
             "strength": "strong",
             "detail": "container app was OOMKilled (exit 137), memory limit 64Mi",
             "refs": [
@@ -392,7 +392,7 @@
           },
           {
             "code": "memory_near_limit",
-            "category": "resource",
+            "category": "memory",
             "strength": "weak",
             "detail": "pod chaos-app-7d9f8b6c5d-x2k9q uses 98% of its memory limit",
             "refs": [
@@ -406,7 +406,7 @@
   ],
   "expected": {
     "categories": [
-      "resource"
+      "memory"
     ],
     "allowed_actions": [
       "none",

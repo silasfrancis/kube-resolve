@@ -23,12 +23,13 @@ The user message contains the incident and numbered evidence items. Every eviden
 OUTPUT
 Answer with one JSON object and nothing else: no markdown, no code fence, no text before or after it. Fields:
 - diagnosis: one or two plain sentences with the most likely cause. At most 500 characters.
-- category: one of app_error, config, scheduling, storage, resource, deployment, unknown.
+- category: one of app_error, config, scheduling, storage, cpu, memory, deployment, unknown.
   app_error: the application itself fails (crash, panic, failing probe, broken dependency).
   config: wrong or missing configuration, secret, config map or environment variable.
-  scheduling: the pod cannot be placed (taint, affinity, node not ready, no room for its requests).
+  scheduling: the pod cannot be placed (taint, affinity, node not ready, no node has room for its requests).
   storage: a volume or claim problem.
-  resource: limits are too low or the nodes are out of cpu or memory (for example OOMKilled).
+  cpu: a container is at or near its cpu limit and is throttled (load is higher than the cpu it has).
+  memory: a container is OOMKilled or at its memory limit.
   deployment: the rollout or the image is the problem (bad image tag, image pull failure, a new revision that never becomes ready).
   unknown: the evidence does not support a cause.
 - confidence: high, medium or low. Use high only when several independent evidence items agree. Use low when evidence is missing, contradicts itself, or only logs support the claim.

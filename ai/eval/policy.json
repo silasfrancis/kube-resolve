@@ -3,8 +3,8 @@
   "kill_switch": { "enabled": false, "reason": "" },
   "allowed_workloads": [{ "cluster": "kube-resolve", "namespace": "workloads", "workloads": ["deployment/chaos-app"] }],
   "actions": {
-    "restart": { "enabled": true, "mode": "auto", "cooldown_minutes": 15, "max_attempts": 2, "blocked_categories": ["config", "deployment", "resource", "storage", "scheduling"] }
+    "restart": { "enabled": true, "mode": "auto", "cooldown_minutes": 15, "max_attempts": 2, "blocked_categories": ["config", "deployment", "cpu", "memory", "storage", "scheduling"] }
   },
-  "alert_actions": { "CrashLoopBackOff": "restart", "ImagePullBackOff": "none", "OOMKilled": "none", "PodPending": "none", "DeploymentUnavailable": "none", "PVCPending": "none" },
+  "category_actions": { "app_error": "restart", "config": "none", "scheduling": "none", "storage": "none", "cpu": "none", "memory": "none", "deployment": "none", "unknown": "none" },
   "ai": { "enabled": true, "mode": "propose", "model": "gemini-2.5-flash", "min_confidence": "high", "max_calls_per_minute": 4, "max_calls_per_day": 50, "max_evidence_chars": 24000 }
 }

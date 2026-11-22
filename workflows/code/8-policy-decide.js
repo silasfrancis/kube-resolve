@@ -8,7 +8,7 @@
 //   reasons : every rule that said no, as { code, detail }; empty when the action is allowed
 //   notes   : things worth showing to the person that did not change the outcome (ai_differs, ai_conflicts_with_findings), plus
 //             ai_proposal_needs_approval, which sends an AI-proposed action to a person
-//   source  : where the action came from, 'alert_actions' (policy.yaml) or 'ai' (a proposal; needs a person's approval)
+//   source  : where the action came from, 'category_actions' (policy.yaml) or 'ai' (a proposal; needs a person's approval)
 //   ai      : what the analysis was and whether it was used { status, used, category, confidence, proposed_action, relation, conflict }
 // AI (policy heading `ai`): the model analyses the evidence and presents it to a person. The policy is written by people and decides.
 //   - The AI never changes how an action runs. If it says `none` or suggests a different action, the policy action stands: an
@@ -16,7 +16,7 @@
 //   - Its category can only ADD a block (same list as the findings category: actions.<name>.blocked_categories), and only when it is
 //     trustworthy: its confidence reaches ai.min_confidence (high in policy.yaml) AND it does not conflict with the findings.
 //     When it conflicts with the findings, or its confidence is lower, the policy follows the findings and the person sees both.
-//   - in mode `propose`, when alert_actions has no action for the alert type, it may propose one, and that always needs approval.
+//   - in mode `propose`, when category_actions has no action for the cause, it may propose one, and that always needs approval.
 //   An analysis is ignored (status shown, nothing changes) when it is not valid, or below ai.min_confidence. AI params are never used.
 // The rules live in policies/kube-resolve/policy.yaml. The database guards in sql/action-request.sql repeat the hard ones.
 const cfg = $('Config').first().json.data.policy;
@@ -56,9 +56,10 @@ const ks = cfg.kill_switch || {};
 if (ks.enabled) no('kill_switch', ks.reason || 'the kill switch is on');
 if (!['investigating', 'analyzed'].includes(inc.status)) no('incident_not_open', `incident is ${inc.status}`);
 
-let proposed = (cfg.alert_actions || {})[inc.alert_type] || 'none';
-let source = 'alert_actions';
-// in mode propose the AI may fill a gap: an alert type with no action of its own. Only the four allowlisted actions qualify.
+// The action follows the cause the diagnosis found (category_actions in policy.yaml), not the alert type: the alert only starts the investigation.
+let proposed = (cfg.category_actions || {})[category] || 'none';
+let source = 'category_actions';
+// in mode propose the AI may fill a gap: a cause with no action of its own. Only the four allowlisted actions qualify.
 if (proposed === 'none' && ai.used && aiCfg.mode === 'propose' && ENUM.includes(aiOut.proposed_action)) {
   proposed = aiOut.proposed_action;
   source = 'ai';
@@ -72,7 +73,7 @@ if (ai.used) {
 }
 let act = null;
 if (proposed === 'none') {
-  no('no_action_for_alert_type', `${inc.alert_type} has no automated action`);
+  no('no_action_for_category', `a cause of type ${category} has no automated action (alert ${inc.alert_type}; ${topHint})`);
 } else {
   act = (cfg.actions || {})[proposed];
   if (!act || !act.enabled) no('action_disabled', `${proposed} is not enabled`);
@@ -86,6 +87,13 @@ if (proposed === 'none') {
     no('cause_not_fixable_by_action', `the diagnosis points to ${category} (${topHint}); ${proposed} does not fix that`);
   } else if (act && ai.used && !ai.conflict && ai.category !== 'unknown' && (act.blocked_categories || []).includes(ai.category)) {
     no('cause_not_fixable_by_action', `the AI diagnosis points to ${ai.category} (${ai.confidence} confidence); ${proposed} does not fix that`);
+  }
+  // Rollback needs something to go back to. The diagnosis records that (hints.rollback, from the Deployment's ReplicaSets), so
+  // nobody is asked to approve a rollback that sql/action-request.sql would refuse. That guard still runs when the action is requested.
+  if (act && proposed === 'rollback' && hints && hints.rollback && typeof hints.rollback === 'object') {
+    const rb = hints.rollback;
+    if (rb.available === false) no('no_previous_revision', 'there is no earlier revision with a different image to roll back to');
+    else if (Number.isFinite(rb.age_minutes) && rb.age_minutes > Number(act.max_change_age_minutes || 60)) no('rollout_too_old', `the current revision is ${rb.age_minutes} min old, rollback is only offered inside ${act.max_change_age_minutes || 60} min`);
   }
   if (act) {
     const cooldownMs = Number(act.cooldown_minutes || 0) * 60000;
