@@ -327,6 +327,19 @@
           "name": "KubeResolve"
         }
       }
+    },
+    {
+      "parameters": {
+        "errorMessage": "=Post thread reply failed: {{ $json.error?.message ?? $json.error ?? 'unknown error' }}"
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        304
+      ],
+      "id": "3214dca5-f2d1-4185-a0ad-1733d6a273a5",
+      "name": "Stop and Error"
     }
   ],
   "pinData": {},
@@ -406,6 +419,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Stop and Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -457,7 +477,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "f74fa303-430a-494a-beb2-2617aa678456",
+  "versionId": "8ed2ce17-4c31-4e4b-acf9-2c651d5a8bb7",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"

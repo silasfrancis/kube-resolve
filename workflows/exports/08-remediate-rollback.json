@@ -145,8 +145,8 @@
       "name": "Request action",
       "credentials": {
         "postgres": {
-          "id": "3dmJsq1mXHkC431s",
-          "name": "incident-store-fail"
+          "id": "tWrztHmaBeRstxQX",
+          "name": "incident-store"
         }
       }
     },
@@ -708,7 +708,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "78f908f6-2cbc-4204-8141-485727cbdbf9",
+  "versionId": "05369dc4-f478-4885-9fc4-03348eacc1dd",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
