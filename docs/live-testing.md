@@ -65,7 +65,7 @@ For every scenario: `task workload:up NAME=<manifest>` (and `task k6:run SCENARI
 | OOM | `chaos-app-oom` + k6 `oom` | `KRContainerOOMKilled` (immediate) | notify only |
 | PVC pending | `chaos-app-pvc` | `KRPVCPending` (5 min), probably `KRPodPending` too (two incidents expected, unverified) | notify only |
 | Bad rollout | `chaos-app` running, k6 `rollout`, then `workload:up NAME=chaos-app-bad-rollout` | `KRDeploymentUnavailable` (3 min) | `rollback`, needs approval. This is the successful rollback path. Applying the manifest resets replicas to 2 |
-| CPU | `chaos-app-cpu` + k6 `cpu` | `KRHighCPU` (3 min) | `scale`, needs approval |
+| CPU | `chaos-app-cpu` + k6 `cpu` (4 requests a second, 15 min) | `KRHighCPU` (3 min above 80%, so about 5 minutes after the load starts) | `scale`, needs approval. Keep the load running until the incident is resolved, or the alert clears on its own |
 
 What to check in each:
 - The incident moves through the expected states.
