@@ -23,6 +23,9 @@ data:
     //   RATE 4 x 300 ms = 1.2, so a request is always running: one pod is pinned at its limit (100%) and the alert fires.
     //   After a scale to 2 the Service splits the traffic: 2 x 300 ms = 0.6 busy, so each pod is at about 60% and the alert clears.
     // If it never fires, raise RATE; if it does not clear after the scale, lower it.
+    // Connections: kube-proxy spreads load per CONNECTION, not per request. With keep-alive, k6 keeps sending over the connections it opened
+    // to the first pod, so a new replica would get nothing and the alert would never clear. noConnectionReuse makes every request a new
+    // connection, so the Service splits the traffic across the replicas, as real clients do.
     // DURATION: the alert needs about 5 minutes to fire, then the approval, the scale and about 3 minutes for the alert to clear. The
     // load has to last until the incident is resolved: if k6 stops first, the CPU falls on its own and the alert clears without the scale.
     // Settings: edit here, then run: bash k6/manifests.sh (rebuilds k8s/k6/cpu.yaml)
@@ -36,6 +39,7 @@ data:
     
     export const options = {
       scenarios: { cpu: { executor: 'constant-arrival-rate', rate: RATE, timeUnit: '1s', duration: DURATION, preAllocatedVUs: 20, maxVUs: 100 } },
+      noConnectionReuse: true,
       thresholds: { http_req_failed: ['rate<0.01'] },
     };
     
