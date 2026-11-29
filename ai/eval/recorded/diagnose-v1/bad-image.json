@@ -1,6 +1,0 @@
-{
-  "synthetic": false,
-  "model": "gemini-2.5-flash",
-  "recorded_at": "2026-11-08T08:00:24.206Z",
-  "text": "{\n \"diagnosis\": \"The image kube-resolve/chaos-app:9.9.9 specified for the application container could not be found in the image registry, leading to an ImagePullBackOff error.\",\n \"category\": \"deployment\",\n \"confidence\": \"high\",\n \"evidence_refs\": [\n  \"ev_211\",\n  \"ev_201\",\n  \"ev_202\"\n ],\n \"proposed_action\": \"rollback\",\n \"params\": {},\n \"reasoning_summary\": \"The pod is in an ImagePullBackOff state, as indicated by `ev_201` and `ev_211`. Kubernetes events (`ev_202`) confirm the specific error \\\"Failed to pull image 'kube-resolve/chaos-app:9.9.9': not found\\\". This strongly suggests that the image tag `9.9.9` is either incorrect or the image does not exist in the configured registry. Rolling back the deployment to a previously working image version is the appropriate action.\"\n}"
-}

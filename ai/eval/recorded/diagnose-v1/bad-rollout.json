@@ -1,6 +1,0 @@
-{
-  "synthetic": false,
-  "model": "gemini-2.5-flash",
-  "recorded_at": "2026-11-08T08:00:43.890Z",
-  "text": "{\n \"diagnosis\": \"A recent deployment introduced a new image (kube-resolve/chaos-app:1.1.0-faulty) that is preventing the new pod from becoming ready, leading to a ProgressDeadlineExceeded condition. The previous version of the application is still running successfully.\",\n \"category\": \"deployment\",\n \"confidence\": \"high\",\n \"evidence_refs\": [\n  \"ev_610\",\n  \"ev_601\",\n  \"ev_602\",\n  \"ev_604\"\n ],\n \"proposed_action\": \"rollback\",\n \"params\": {},\n \"reasoning_summary\": \"The deployment failed to progress after a new rollout introduced image `1.1.0-faulty`, as indicated by the `ProgressDeadlineExceeded` condition. The new pod is running but not ready, while the previous revision with image `1.0.0` remains healthy. Rolling back to the last working revision is the most appropriate action to restore service. Logs from the old pod about `UPSTREAM_URL` are not relevant to this incident.\"\n}"
-}

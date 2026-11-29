@@ -10,8 +10,7 @@
 #   5. task demo                     whole flow through n8n and Postgres, no cluster needed (dry run)
 #   6. a chaos scenario:             task workload:up NAME=<manifest>  ->  task k6:run SCENARIO=<scenario>  ->  task alerts / task status
 #                                    ->  task k6:logs SCENARIO=<scenario>  ->  clean up with task k6:stop and task workload:down
-#   7. task ai:eval                  AI eval on the recorded answers (task ai:eval:live calls Gemini)
-#   8. task db:backup, task db:restore-test
+#   7. task db:backup, task db:restore-test
 #
 # The chaos-app image is built by CI; the image names in k8s/manifests/workloads/ are yours to set. Nothing here builds or loads images.
 #
@@ -379,30 +378,3 @@ tasks:
     desc: "Whole incident flow through n8n and Postgres with Alertmanager fixtures and a signed /investigate. Arguments: none to run it, or  task demo -- clean  to remove the demo data"
     cmds:
       - bash tests/demo.sh {{.CLI_ARGS}}
-
-  # ---------------------------------------------------------------- AI
-
-  ai:sync:
-    desc: Copy ai/prompts/diagnose-v1.txt into the Code-node snippet that sends it (then paste that snippet into 04 ai-analyze)
-    silent: true
-    cmds:
-      - node ai/sync-prompt.js
-
-  ai:cases:
-    desc: Rebuild the eval cases from the diagnose snippets and the Kubernetes fixtures
-    silent: true
-    cmds:
-      - node ai/eval/build-cases.js
-
-  ai:eval:
-    desc: "Run the AI eval on the recorded answers (no network). Fails on an unsafe action or an out-of-date prompt snippet. Arguments (all optional): --only <case id>  --min-accuracy <0..1>  --min-valid <0..1>  --max-unsafe <0..1>  --no-write, e.g.  task ai:eval -- --only bad-image"
-    silent: true
-    cmds:
-      - node ai/sync-prompt.js --check
-      - node ai/eval/run.js {{.CLI_ARGS}}
-
-  ai:eval:live:
-    desc: "Call Gemini for every case (needs GEMINI_API_KEY in .env), record the answers and write ai/eval/results. Uses about one request per case. Arguments (all optional): --model <name>  --rpm <calls per minute, default 4>  --only <case id>, e.g.  task ai:eval:live -- --only bad-image --rpm 2"
-    silent: true
-    cmds:
-      - node ai/eval/run.js --live --record {{.CLI_ARGS}}

@@ -16,6 +16,16 @@ Secrets never go into a workflow, a Code node, `.env` or Git. Code nodes cannot 
 
 If you cannot use the AI step, skip credential 6 and set `ai.enabled: false` in the policy.
 
+**Contents**
+
+- [1 and 2. Kubernetes access: k8s-diagnose, k8s-remediate](#1-and-2-kubernetes-access-k8s-diagnose-k8s-remediate)
+- [3. Alertmanager webhook token: alertmanager_webhook_token](#3-alertmanager-webhook-token-alertmanager_webhook_token)
+- [4. Incident store: incident-store](#4-incident-store-incident-store)
+- [5. Slack: KubeResolve (Slack OAuth2 API)](#5-slack-kuberesolve-slack-oauth2-api)
+- [6. Gemini: KubeResolve (Google Gemini API)](#6-gemini-kuberesolve-google-gemini-api)
+- [7. Slack signing secret: slack-signing-secret](#7-slack-signing-secret-slack-signing-secret)
+- [After creating them](#after-creating-them)
+
 ## 1 and 2. Kubernetes access: `k8s-diagnose`, `k8s-remediate`
 
 Two Header Auth credentials, one per ServiceAccount:
@@ -78,7 +88,7 @@ If you prefer a bot token, the Slack node also supports **Access Token** authent
 | API Key | a key from Google AI Studio |
 | Host | the default |
 
-Keep the key scoped to this project. Rotate it if it is ever pasted into a chat, a workflow or a commit. The key is only for n8n; the AI evaluation task reads its own key from `.env`.
+Keep the key scoped to this project. Rotate it if it is ever pasted into a chat, a workflow or a commit.
 
 The free tier has rate limits, and Google may use free-tier data to improve its products. KubeResolve redacts and limits what it sends, and counts its own calls per minute and per day (`ai.max_calls_per_minute`, `ai.max_calls_per_day` in `policy.yaml`). Set those from your own quota page.
 

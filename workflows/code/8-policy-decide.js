@@ -110,7 +110,7 @@ if (proposed === 'none') {
   }
 }
 
-// an AI proposal that policy refuses is recorded as such (this is what the eval counts as "blocked by policy")
+// an AI proposal that policy refuses is recorded as such
 if (source === 'ai' && reasons.some((r) => !['kill_switch', 'incident_not_open'].includes(r.code))) {
   no('ai_proposal_not_allowed', `the AI proposed ${proposed} but policy does not allow it (${reasons.map((r) => r.code).join(', ')})`);
 }

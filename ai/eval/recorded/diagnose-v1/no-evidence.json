@@ -1,6 +1,0 @@
-{
-  "synthetic": false,
-  "model": "gemini-2.5-flash",
-  "recorded_at": "2026-11-08T08:03:37.869Z",
-  "text": "{\n  \"diagnosis\": \"The incident reports an OOMKilled event for the workload. However, all attempts to collect detailed evidence regarding pod status, events, logs, and resource metrics failed, preventing a definitive diagnosis of the root cause.\",\n  \"category\": \"unknown\",\n  \"confidence\": \"low\",\n  \"evidence_refs\": [],\n  \"proposed_action\": \"diagnostic_job\",\n  \"params\": {},\n  \"reasoning_summary\": \"The alert indicates an OOMKilled event. However, all evidence collection attempts, including pod details, events, logs, and Prometheus metrics for memory usage and limits, failed with \\\"no fixture\\\" errors (ev_1001-ev_1018). This lack of data makes it impossible to determine if the OOMKilled was due to insufficient memory limits, a memory leak, or another issue. A diagnostic job is needed to gather the missing information.\"\n}"
-}

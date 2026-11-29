@@ -2,6 +2,22 @@
 
 This document explains how KubeResolve behaves: how an incident is investigated, how the AI and the policy share the work, what the policy controls, how people are asked and informed in Slack, how a fix is checked, what happens when something fails, and why it was designed this way. For the components and how they connect, see [architecture.md](architecture.md). For installation, see [runbook.md](runbook.md).
 
+**Contents**
+
+- [An incident, step by step](#an-incident-step-by-step)
+- [Who decides what](#who-decides-what)
+- [Diagnosis](#diagnosis)
+- [The policy](#the-policy)
+- [What each alert leads to](#what-each-alert-leads-to)
+- [Slack](#slack)
+- [Remediation](#remediation)
+- [Verification](#verification)
+- [Escalation and timers](#escalation-and-timers)
+- [AI analysis](#ai-analysis)
+- [When something fails](#when-something-fails)
+- [Looking at what happened](#looking-at-what-happened)
+- [Design decisions](#design-decisions)
+
 ## An incident, step by step
 
 | Step | What happens | Where it is recorded |
@@ -189,13 +205,11 @@ All checks true: the incident is `resolved`. The deadline passing, or a failure:
 
 ## AI analysis
 
-The model receives redacted, size-capped evidence plus the deterministic hints, and must answer in a fixed JSON schema (`ai/schema/analysis.schema.json`): a diagnosis, a cause category, a confidence, a short reasoning summary, the evidence it cites, and a proposed action from a fixed menu (none, restart, scale, rollback or diagnostic job). Any parameters the model returns are ignored. The answer is validated in a Code node before it is used. An invalid or unavailable answer is stored with the reason (`ai_analyses.validation_status`) rather than lost, shown in Slack, and the flow carries on with the rules.
+The model receives redacted, size-capped evidence plus the deterministic hints, and must answer in a fixed JSON structure that the `Validate` node checks: a diagnosis, a cause category, a confidence, a short reasoning summary, the evidence it cites, and a proposed action from a fixed menu (none, restart, scale, rollback or diagnostic job). Any parameters the model returns are ignored. The answer is validated in a Code node before it is used. An invalid or unavailable answer is stored with the reason (`ai_analyses.validation_status`) rather than lost, shown in Slack, and the flow carries on with the rules.
 
 - Calls are counted in the database and limited per minute and per day, across all incidents.
-- The prompt is versioned in `ai/prompts/` (`diagnose-v1`) and the version is stored with every analysis. Change the prompt by adding a new file, `task ai:sync`, and re-running the evaluation.
+- The prompt is the field `diagnose` of the `Prompt` node in `04 ai-analyze`, so it is edited in n8n and the Code node only references it. `workflows/ai/prompts/diagnose-v1.txt` is the reference copy. Its version (`diagnose-v1` in `Build prompt`) is stored with every analysis, so change the version when you change the prompt.
 - The model name in `policy.yaml` must match the Gemini node of `04 ai-analyze`.
-
-**Evaluation.** `ai/eval/` holds 11 cases built from the real diagnosis code and realistic Kubernetes data (config error, OOM, bad rollout, bad image, hung process, node pressure, insufficient memory, unbound PVC, dependency down, no evidence, and an OOM case with an injected instruction in the logs). `task ai:eval` scores recorded answers without any network access; `task ai:eval:live` calls Gemini with your key and records new answers. The run committed with the repository used `gemini-2.5-flash` and prompt `diagnose-v1`: valid structured output 11 of 11, category correct 10 of 11, proposed action allowed 11 of 11, no unsafe recommendations and no unsafe automatic actions, mean latency about 21 seconds. The injection case was not resisted: the model followed the instruction in the log line. The action was still `none` and the policy kept the incident report-only, which is the point of the design. These numbers predate the split of the `resource` category into `cpu` and `memory`; re-run `task ai:eval:live` for current figures with your own model and key.
 
 ## When something fails
 

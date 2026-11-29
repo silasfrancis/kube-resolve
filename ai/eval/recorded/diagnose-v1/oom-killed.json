@@ -1,6 +1,0 @@
-{
-  "synthetic": false,
-  "model": "gemini-2.5-flash",
-  "recorded_at": "2026-11-08T08:04:19.566Z",
-  "text": "{\n \"diagnosis\": \"The pod 'chaos-app-7d9f8b6c5d-x2k9q' is repeatedly being OOMKilled (exit code 137) because its memory usage exceeds the configured limit of 64Mi. Application logs indicate a memory leak, causing the pod to consume too much memory and crash, leading to a CrashLoopBackOff state.\",\n \"category\": \"resource\",\n \"confidence\": \"high\",\n \"evidence_refs\": [\n  \"ev_119\",\n  \"ev_101\",\n  \"ev_113\",\n  \"ev_115\",\n  \"ev_116\",\n  \"ev_103\"\n ],\n \"proposed_action\": \"none\",\n \"params\": {},\n \"reasoning_summary\": \"Multiple evidence items confirm the OOMKilled status and the pod's memory limit. Pod status (ev_101) and metrics (ev_113) show the container was OOMKilled with exit code 137. Prometheus metrics (ev_115, ev_116) indicate memory usage is at 98% of the 64Mi limit. Crucially, application logs (ev_103) explicitly mention 'leak start' and 'leaked' messages, confirming an application-level memory leak. A restart would not fix the underlying memory leak, and no other allowed action directly addresses this root cause.\"\n}"
-}

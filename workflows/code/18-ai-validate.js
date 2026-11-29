@@ -3,8 +3,7 @@
 // Input : the chain's output (the text is in `text`, or `output`, or `response.text`) and the node "Build prompt".
 // Output: ONE item { incident_id, run, status, reason, row }. status is 'valid' or 'invalid'; `row` is the ai_analyses row for
 //         the Postgres node "Save analysis" (one JSON parameter). An answer that fails any check is stored as 'invalid' and
-//         ignored by policy. It implements ai/schema/analysis.schema.json and also checks that every evidence ref was in the prompt.
-// The same file runs in the eval (ai/eval/run.js) and in the unit tests.
+//         ignored by policy. It checks the answer against the analysis structure (diagnosis, category, confidence, evidence_refs, proposed_action, params, reasoning_summary) and that every evidence ref was in the prompt.
 const CATEGORIES = ['app_error', 'config', 'scheduling', 'storage', 'cpu', 'memory', 'deployment', 'unknown'];
 const CONFIDENCES = ['high', 'medium', 'low'];
 const ACTIONS = ['none', 'restart', 'scale', 'rollback', 'diagnostic_job'];

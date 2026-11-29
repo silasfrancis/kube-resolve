@@ -4,6 +4,20 @@ This guide takes you from an empty Linux host to your first incident in Slack, a
 
 If you would rather try the platform on a throwaway cluster first, do [testing.md](testing.md), which replaces Part 2 with a local sandbox and then returns here.
 
+**Contents**
+
+- [Before you start](#before-you-start)
+- [Part 1: the platform host](#part-1-the-platform-host)
+- [Part 2: connect the platform to your cluster](#part-2-connect-the-platform-to-your-cluster)
+- [Part 3: start the platform and publish it to Slack](#part-3-start-the-platform-and-publish-it-to-slack)
+- [Part 4: the Slack app](#part-4-the-slack-app)
+- [Part 5: n8n](#part-5-n8n)
+- [Part 6: the policy](#part-6-the-policy)
+- [Part 7: verify](#part-7-verify)
+- [Part 8: go live](#part-8-go-live)
+- [Where to change what](#where-to-change-what)
+- [Adding another namespace](#adding-another-namespace)
+
 ## Before you start
 
 | You need | Notes |
@@ -53,7 +67,7 @@ How the parts fit together:
    | `N8N_VERSION` | the n8n image tag; check n8n's security advisories for a current patched release |
    | `TZ` | time zone used by n8n schedules, for example the daily report |
 
-   Leave the image versions and the rest as they are. `GEMINI_API_KEY` in `.env` is read only by the optional AI evaluation (`task ai:eval:live`), never by n8n.
+   Leave the image versions and the rest as they are.
 4. Generate the secrets (database passwords, the n8n encryption key, the Alertmanager webhook token). Existing files are never overwritten:
    ```bash
    task secrets

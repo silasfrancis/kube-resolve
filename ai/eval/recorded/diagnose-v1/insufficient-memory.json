@@ -1,6 +1,0 @@
-{
-  "synthetic": false,
-  "model": "gemini-2.5-flash",
-  "recorded_at": "2026-11-08T08:03:31.126Z",
-  "text": "{\n \"diagnosis\": \"The pod is pending because the Kubernetes scheduler cannot find any node with sufficient memory to place it. All available nodes report insufficient memory, indicating a cluster-wide resource constraint.\",\n \"category\": \"scheduling\",\n \"confidence\": \"high\",\n \"evidence_refs\": [\n  \"ev_401\",\n  \"ev_402\",\n  \"ev_412\"\n ],\n \"proposed_action\": \"none\",\n \"params\": {},\n \"reasoning_summary\": \"The pod `chaos-app-7d9f8b6c5d-pend1` is in a `Pending` state because the Kubernetes scheduler cannot find a node with sufficient memory to place it. Evidence from `ev_401` (pod status) and `ev_402` (events) clearly states \\\"0/3 nodes are available: 3 Insufficient memory.\\\" This indicates a cluster-wide resource constraint. While `ev_406` shows two nodes with 8Gi allocatable memory, the scheduler's message implies that even these nodes, or a third implied node, lack the required 32Mi for the pod, likely due to existing workload consumption. No direct action on this specific deployment will resolve the cluster's overall memory shortage. A person should investigate node memory utilization and consider scaling the cluster or optimizing existing workloads.\"\n}"
-}

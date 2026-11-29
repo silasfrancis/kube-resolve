@@ -4,6 +4,20 @@ KubeResolve is a responder that sits next to your cluster, not inside it. It lis
 
 How decisions, approvals and verification behave is in [system.md](system.md). How to install it is in [runbook.md](runbook.md).
 
+**Contents**
+
+- [Design principles](#design-principles)
+- [System context](#system-context)
+- [The platform stack](#the-platform-stack)
+- [Workflows](#workflows)
+- [Incident lifecycle](#incident-lifecycle)
+- [Data](#data)
+- [Access boundaries](#access-boundaries)
+- [Behaviour under load](#behaviour-under-load)
+- [The test workload](#the-test-workload)
+- [Optional sandbox](#optional-sandbox)
+- [Limitations](#limitations)
+
 ## Design principles
 
 1. **The AI recommends, a policy decides.** The model analyses evidence and presents it to a person. A policy file written by people decides what may run. Anything the policy does not allow is never done.
@@ -201,7 +215,7 @@ To try KubeResolve without touching a real cluster, `task cluster:up` creates a 
 - **One fault can raise two alerts and two incidents,** for example a crashing pod can raise a pod alert and a Deployment alert. An inhibit rule suppresses the second in most cases, and both reach the same decision with the cooldown preventing a second action, but you may still see two Slack messages.
 - **The alert rules were written without being tuned against production load.** Check their thresholds and durations against your own workloads.
 - **Slack thread gaps.** Events before an incident exists (an unauthorized `/investigate`, a bad signature) are in no thread. A thread line can appear up to 15 seconds after the event. The approval message does not show the target replica count or revision.
-- **AI limits.** Gemini free-tier data may be used by Google to improve its products, so evidence is redacted and minimised before it leaves. Latency is about 20 seconds per analysis. The evaluation set includes a prompt-injection case the model did not resist; the policy, not the model, is what stops it from mattering (see [system.md](system.md)).
+- **AI limits.** Gemini free-tier data may be used by Google to improve its products, so evidence is redacted and minimised before it leaves. Latency is about 20 seconds per analysis. Text in logs is untrusted and can try to steer the model; the policy, not the model, is what stops that from mattering (see [system.md](system.md)).
 - **No scheduled backups.** The backup and restore tasks exist; nothing runs them for you. See [recovery.md](recovery.md).
 - **The Watchdog heartbeat is passive.** If its hourly Slack posts stop, nobody is paged. An external dead man's switch is not included.
 - **Network isolation is yours to provide.** The NetworkPolicies in the repository are for the sandbox. Egress from n8n and the host firewall are not configured by this repository.

@@ -8,5 +8,6 @@ The n8n workflows are built in the n8n editor. This folder holds the importable 
 | `specs/` | One document per workflow: its trigger, the nodes it contains and how they connect. Start at [specs/README.md](specs/README.md) |
 | `code/` | The JavaScript of the Code nodes. Each file names its node and workflow in its first line |
 | `sql/` | The queries of the Postgres nodes. Each file names its node and workflow in its first line |
+| `ai/prompts/` | The system prompt sent to the AI model. The reference copy of the prompt used by `04 ai-analyze`. The workflow itself reads the text from its `Prompt` node, so after editing a prompt here, paste it into that node |
 
 After you change a workflow in the editor, export it again into `exports/`. After you change a file in `code/` or `sql/`, paste it into its node: the nodes hold their own copy. Start a pasted query at its first line of SQL, because n8n evaluates every double-brace expression, even inside a comment.

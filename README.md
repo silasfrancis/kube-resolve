@@ -8,6 +8,17 @@ KubeResolve takes an alert from Prometheus and Alertmanager, turns it into one d
 
 It runs as a set of [n8n](https://n8n.io) workflows with PostgreSQL as the incident store. It reaches your cluster through the Kubernetes API with two narrowly scoped ServiceAccount tokens, so it needs no agent inside the cluster and works with any Kubernetes distribution.
 
+**Contents**
+
+- [How it works](#how-it-works)
+- [What you get](#what-you-get)
+- [What you need](#what-you-need)
+- [See it in action](#see-it-in-action)
+- [Get started](#get-started)
+- [Documentation](#documentation)
+- [Repository layout](#repository-layout)
+- [License](#license)
+
 ## How it works
 
 ![KubeResolve workflows](docs/images/kube-resolve-workflows.png)
@@ -46,6 +57,10 @@ It runs as a set of [n8n](https://n8n.io) workflows with PostgreSQL as the incid
 | A Gemini API key | Optional. Without it the platform still detects, investigates and notifies; the AI step is switched off in the policy |
 | A public HTTPS address for Slack callbacks | The repository ships a Cloudflare Tunnel setup, which needs a domain managed by Cloudflare. Slack only needs to reach two paths |
 
+## See it in action
+
+Watch KubeResolve handle a crash loop, a CPU saturation, a bad rollout and a `/investigate` request: [demo videos](PLAYLIST_LINK). Each video is described in [docs/demo.md](docs/demo.md).
+
 ## Get started
 
 1. **Set it up on your cluster:** [docs/runbook.md](docs/runbook.md) takes you from an empty host to the first incident in Slack.
@@ -60,6 +75,7 @@ It runs as a set of [n8n](https://n8n.io) workflows with PostgreSQL as the incid
 | [n8n-credentials.md](docs/n8n-credentials.md) | create the credentials the workflows use |
 | [architecture.md](docs/architecture.md) | understand the components, how they connect, and the limits |
 | [system.md](docs/system.md) | understand the policy, notifications, approvals, verification and design decisions |
+| [demo.md](docs/demo.md) | watch the demo videos |
 | [testing.md](docs/testing.md) | build the sandbox and test every scenario |
 | [recovery.md](docs/recovery.md) | back up and restore |
 
@@ -69,10 +85,9 @@ It runs as a set of [n8n](https://n8n.io) workflows with PostgreSQL as the incid
 |---|---|
 | `compose/` | Docker Compose platform: n8n, PostgreSQL, migrations, cloudflared |
 | `db/migrations/` | versioned SQL for the incident store |
-| `workflows/` | `exports/` (importable n8n workflows), `code/` (Code-node JavaScript), `sql/` (queries), `specs/` (workflow specifications) |
+| `workflows/` | `exports/` (importable n8n workflows), `code/` (Code-node JavaScript), `sql/` (queries), `ai/prompts/` (reference copy of the AI prompt), `specs/` (workflow specifications) |
 | `policies/` | the remediation policy and its JSON Schema |
 | `k8s/` | cluster manifests: namespaces, RBAC, alert rules, Helm values, test workloads, load-test Jobs |
-| `ai/` | prompt, output schema and evaluation cases |
 | `slack/` | Slack app manifest |
 | `apps/chaos-app/` | the test workload used to prove the platform works |
 | `k6/` | load-test scenarios |

@@ -6,6 +6,15 @@ The platform treats the sandbox like any other cluster: it is reached through an
 
 **Linux only.** Run everything from the repository root on the platform host.
 
+**Contents**
+
+- [What you are testing with](#what-you-are-testing-with)
+- [1. Build the sandbox](#1-build-the-sandbox)
+- [2. Test in order](#2-test-in-order)
+- [Numbers worth keeping](#numbers-worth-keeping)
+- [Tear down](#tear-down)
+- [Known sandbox limits](#known-sandbox-limits)
+
 ## What you are testing with
 
 **chaos-app** (`apps/chaos-app`) is a small Go service that misbehaves on request. It serves healthy traffic, and it can burn CPU (`/work`), leak memory (`/leak`), return errors (`/error`), answer slowly (`/slow`), crash (`/crash`), fill a disk (`/fill`), and be rebuilt as a faulty version whose health check always fails. Settings such as the error rate can be changed at run time (`POST /config`). It exposes Prometheus metrics. It is used for **positive tests** (healthy traffic must raise no incident) and **negative tests** (each failure must raise the right alert, get the right decision and, where allowed, the right fix).
@@ -173,7 +182,6 @@ Stop the port-forward with `kill %1`.
 
 ### Stage 9: close
 
-- `task ai:eval` (recorded answers, no network), then `task ai:eval:live` (calls Gemini with your key from `.env`; it overwrites `ai/eval/recorded/` and `ai/eval/results/`, so copy them first if you want to compare).
 - `task db:backup`, then `task db:restore-test`, and copy the dumps and `compose/secrets/n8n_encryption_key` off the host ([recovery.md](recovery.md)).
 
 ## Numbers worth keeping
