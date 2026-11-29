@@ -149,7 +149,7 @@
       "parameters": {
         "modelName": "models/gemini-2.5-flash",
         "options": {
-          "maxOutputTokens": 4096,
+          "maxOutputTokens": 8192,
           "temperature": 0
         }
       },
@@ -433,7 +433,7 @@
     "availableInMCP": false,
     "errorWorkflow": "guiWygf0uhqgeoEL"
   },
-  "versionId": "f456ad5a-0057-458c-9113-ad0ca8d36a70",
+  "versionId": "a3290670-8ed8-43aa-b279-c7c01129c0d4",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"

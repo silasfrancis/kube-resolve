@@ -1,4 +1,4 @@
--- 03 diagnose, node "Save evidence". Three parameters (exact expression in workflows/specs/03-diagnose.md):
+-- 03 diagnose, node "Save evidence". Three parameters:
 -- $1 incident id, $2 JSON array of { source, kind, payload, redacted }, $3 JSON object merged into the timeline event.
 -- Inserts every row and one 'outcome' event (step 'diagnose') in a single statement.
 -- Returns one row: evidence_ids (JSON array). The evidence reference used later by the AI is "ev_<id>".

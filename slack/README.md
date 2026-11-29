@@ -10,7 +10,7 @@ interactivity URL. Both callback URLs are Slack calling n8n, through the Cloudfl
    slash command really came from Slack. It goes into **one n8n credential** (type *Crypto*, used by the HMAC node of
    workflow 14) and, only if you run the integration tests, into `compose/secrets/slack_signing_secret` on the VM as a test copy
    (`read -rs S && printf '%s' "$S" > compose/secrets/slack_signing_secret; unset S`). It never goes into a workflow or into
-   Git. See `workflows/specs/05-approval-flow.md`.
+   Git. See `workflows/specs/14-slack-verify.md`.
 5. Find your own **member ID** (your profile, three dots, Copy member ID) and put it in `approvals.approvers` in
    `policies/kube-resolve/policy.yaml`. Only people on that list can press Approve or run `/investigate`.
 

@@ -3,7 +3,7 @@
 Everything about the AI step (workflow `04 ai-analyze`, Gemini) that is not an n8n node: the prompt, the output schema, and the eval.
 
 **The rule the whole design follows: the AI analyses and presents, people write the policy, and the policy decides.** The model never runs anything and never sees a credential.
-What it writes has to pass a validator. A valid answer can add a block, and only when it is highly confident and agrees with the findings; it never changes how an action runs (see `workflows/specs/06-ai-analyze.md`).
+What it writes has to pass a validator. A valid answer can add a block, and only when it is highly confident and agrees with the findings; it never changes how an action runs (see `workflows/specs/04-ai-analyze.md`).
 
 | Path | What |
 |---|---|

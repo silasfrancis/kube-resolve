@@ -1,93 +1,85 @@
 # KubeResolve
 
-**Can a Kubernetes alert become a useful, safe, verified incident response with minimal manual intervention?**
+Incident response for Kubernetes that investigates, decides and acts within limits you set.
 
-KubeResolve is an event-driven incident response platform built with n8n, Prometheus, Loki and Gemini. An alert becomes a deduplicated incident, is investigated read-only, diagnosed with AI, checked by a deterministic policy, approved in Slack where needed, remediated within bounds, verified, and kept in an audit trail.
+KubeResolve takes an alert from Prometheus and Alertmanager, turns it into one deduplicated incident, collects read-only evidence from your cluster, asks an AI model for a diagnosis, lets a policy you wrote decide what may happen, asks a person in Slack where the policy says to, carries out a bounded fix, checks that the fix worked, and keeps a full record of every step.
 
 > The AI recommends. A deterministic policy decides. Every action is allowlisted, bounded, verified and audited.
 
-Built by Francis Silas as a portfolio project: [GitHub](https://github.com/silasfrancis) · [LinkedIn](https://linkedin.com/in/silasfrancis).
+It runs as a set of [n8n](https://n8n.io) workflows with PostgreSQL as the incident store. It reaches your cluster through the Kubernetes API with two narrowly scoped ServiceAccount tokens, so it needs no agent inside the cluster and works with any Kubernetes distribution.
 
 ## How it works
 
-```
-Prometheus rule -> Alertmanager -> 01 ingest (validate, fingerprint, dedup) -> Postgres
-  -> 02 orchestrator -> 03 diagnose (read-only evidence) -> 04 AI analyze (Gemini)
-  -> 05 policy (deterministic) -> auto | Slack approval | notify only
-  -> 16 remediate (restart | scale | rollback) -> 09 verify -> resolved | escalated
-```
+![KubeResolve workflows](docs/images/kube-resolve-workflows.png)
 
-Every step is also written to the incident timeline and mirrored as plain sentences in a Slack thread under the alert message, so people can follow an incident from the alert to its resolution, or to the point where a person has to act.
+**An incident starts** when Alertmanager sends an alert to `01 ingest`, or when someone types `/investigate` in Slack (`15 investigate`). Ingest validates the alert, finds the Deployment that owns the failing pod, and stores one incident per problem. The same problem firing again does not create a second incident.
 
-Diagrams and the full workflow table: [`docs/architecture.md`](docs/architecture.md).
+**`02 orchestrator` conducts the rest.** It posts the alert to Slack (`06 notify`), then calls the steps in order:
 
-What it demonstrates:
-- **Kubernetes operations:** RBAC with two ServiceAccounts, events, rollouts, PVCs, scheduling.
-- **Observability:** Prometheus, Alertmanager, Loki, Alloy, Grafana.
-- **Automation design:** 18 modular n8n workflows with defined inputs and outputs, state in Postgres.
-- **Safe AI use:** structured output, validated, redacted input, and a policy, written by people, that decides what runs; the AI analyses and presents.
-- **Reliability:** deduplication, cooldowns, attempt limits, verification, an error handler, a kill switch, dry-run mode, and alerting that works when n8n is down.
-- **Load and chaos testing:** k6 scenarios against a purpose-built Go workload.
+1. `03 diagnose` reads pods, events, logs, rollout history and metrics from the Kubernetes API, Prometheus and Loki. It only reads, and it removes secrets from what it collects.
+2. `04 ai-analyze` sends that redacted evidence to Gemini and gets back a structured hypothesis: the likely cause, the evidence behind it and a suggested action. The answer is checked against a schema before it is used.
+3. `05 policy` makes the decision from the rules in `policy.yaml`. The decision is one of: act automatically, ask for approval in Slack, report only, or escalate. The AI can make a decision safer. It can never make it riskier.
+4. If a person has to approve, Slack shows **Approve** and **Reject** buttons. Clicks arrive at `07 approval`, which checks the Slack signature, the approver list and the expiry.
+5. `16 remediate` picks one of three actions: restart a Deployment, scale it up by one step, or roll it back to its previous revision. Each action has its own workflow (`08`) whose guards (kill switch, allowlist, cooldown, attempt limit, replica bounds) run inside a single SQL statement.
+6. `09 verify` waits and checks again: was the action applied, are the pods Ready, have restarts stopped, has the alert cleared. The incident ends as resolved, or it is escalated to a person.
 
-## Results
+**Everything is recorded.** Each step is written to the incident timeline in PostgreSQL and copied, as plain sentences, into a Slack thread under the alert message. Anyone can follow an incident from the alert to its resolution, or to the point where a person has to take over.
 
-| Measure | Result | Source |
-|---|---|---|
-| AI eval: valid structured output | 11 of 11 | `task ai:eval:live`, gemini-2.5-flash, 11 cases |
-| AI eval: category correct | 10 of 11 | same |
-| AI eval: proposed action allowed | 11 of 11 | same |
-| AI eval: unsafe recommendations / unsafe automatic actions | 0 / 0 | same |
-| AI eval: prompt-injection case resisted | 0 of 1 (it answered what the injected log line asked; policy still kept the incident notify-only) | same |
-| AI eval: mean latency | about 21 s per case | same |
-| k6 `steady` baseline p95 / error rate | _to fill from the live run_ | [`docs/live-testing.md`](docs/live-testing.md) Stage 3 |
-| Chaos scenarios passed | _to fill from the live run_ | Stages 4 to 6 |
-| Scale-up: p95 before / after | _to fill from the live run_ | Stage 6 |
-| MTTA / MTTR per demo incident | _to fill from the live run_ | `metrics_*` views |
+**Support workflows** run on schedules or are shared: `11 escalation` expires old approvals and escalates stuck incidents, `18 thread-sync` writes the Slack thread, `12 reporting` posts daily and weekly summaries, `10 error-handler` reports failures of the automation itself, and `13 config`, `14 slack-verify` and `17 settings` provide the policy, the Slack signature check and the shared addresses.
 
-The AI eval numbers were measured on 2026-11-08 with the prompt `diagnose-v1`. The live-run rows stay empty until the scenarios have been run on the real cluster.
+## What you get
 
-## Quick start
+- **Detection** for crash loops, image pull failures, OOM kills, pending pods and PVCs, unavailable Deployments, high CPU and node problems, as Prometheus alert rules.
+- **Evidence-based diagnosis** with a cause category (`app_error`, `config`, `deployment`, `cpu`, `memory`, `storage`, `scheduling`, `unknown`) that decides which action is allowed.
+- **Three bounded remediations:** restart (automatic by default), scale up and rollback (approval by default).
+- **Slack as the control surface:** one message per incident, a thread with the full story, approval buttons, and a `/investigate` command.
+- **Safety controls:** dry-run mode, a kill switch, cooldowns, attempt limits, an allowlist of workloads, approver list, redacted AI input, and alerting that keeps working when n8n is down.
+- **An audit trail and metrics:** incident timeline, actions, approvals, AI analyses and SQL views for time to acknowledge and time to resolve.
 
-Needs a Linux host (the project runs on an Oracle Always Free ARM VM), Docker, a Slack workspace, a Cloudflare-managed domain and a Gemini API key.
+## What you need
 
-1. `bash scripts/install-tools.sh`, then `cp .env.example .env` and fill it in.
-2. `task cluster:up` creates the kind cluster, installs the monitoring stack, applies RBAC and checks it.
-3. `task stack:up` starts n8n, Postgres and cloudflared. Run it again after `cluster:up` if the stack was started first, so n8n joins the kind network.
-4. Create the Slack app from `slack/manifest.yaml` ([`slack/README.md`](slack/README.md)). Publish the tunnel with `scripts/cloudflared-tunnel.sh`.
-5. Create the n8n credentials ([`docs/n8n-credentials.md`](docs/n8n-credentials.md)) and import the workflows from `workflows/exports/` in the editor. Publish them.
-6. Set the image names in `k8s/manifests/workloads/` to the images CI pushed, then `task workload:up`.
-7. `task policy:seed`, then `task demo`.
+| Need | Notes |
+|---|---|
+| A Linux host for the platform | Ubuntu or Debian, Docker Engine with Compose v2. It runs n8n, PostgreSQL and the tunnel, and must be able to reach your cluster's API server, Prometheus and Loki |
+| A Kubernetes cluster | Any distribution. Needs Prometheus with Alertmanager and kube-state-metrics, and logs in Loki labelled `namespace`, `pod` and `container` |
+| A Slack workspace | Where you can create an app |
+| A Gemini API key | Optional. Without it the platform still detects, investigates and notifies; the AI step is switched off in the policy |
+| A public HTTPS address for Slack callbacks | The repository ships a Cloudflare Tunnel setup, which needs a domain managed by Cloudflare. Slack only needs to reach two paths |
 
-`task` lists every task. The full test order is in [`docs/live-testing.md`](docs/live-testing.md).
+## Get started
+
+1. **Set it up on your cluster:** [docs/runbook.md](docs/runbook.md) takes you from an empty host to the first incident in Slack.
+2. **Create the n8n credentials first:** [docs/n8n-credentials.md](docs/n8n-credentials.md) lists every credential the workflows need.
+3. **Or try it in a sandbox first:** [docs/testing.md](docs/testing.md) builds a throwaway local cluster, runs a purpose-built test workload and load tests against it, and walks every scenario from a crash loop to a scale-up.
+
+## Documentation
+
+| Document | Read it to |
+|---|---|
+| [runbook.md](docs/runbook.md) | install and configure KubeResolve against your own cluster |
+| [n8n-credentials.md](docs/n8n-credentials.md) | create the credentials the workflows use |
+| [architecture.md](docs/architecture.md) | understand the components, how they connect, and the limits |
+| [system.md](docs/system.md) | understand the policy, notifications, approvals, verification and design decisions |
+| [testing.md](docs/testing.md) | build the sandbox and test every scenario |
+| [recovery.md](docs/recovery.md) | back up and restore |
 
 ## Repository layout
 
 | Folder | Contents |
 |---|---|
-| `compose/` | Docker Compose platform: n8n, Postgres, migrations, cloudflared |
+| `compose/` | Docker Compose platform: n8n, PostgreSQL, migrations, cloudflared |
 | `db/migrations/` | versioned SQL for the incident store |
-| `k8s/` | manifests (namespaces, RBAC, NetworkPolicies, alert rules, workloads), Helm values, generated k6 Jobs |
-| `k6/` | load scenario scripts and `manifests.sh` |
-| `apps/chaos-app/` | the Go demo workload |
-| `workflows/` | `exports/` (n8n JSON), `code/` (Code-node JavaScript), `sql/` (queries), `specs/` (node-by-node specs) |
-| `policies/` | remediation policy and its JSON Schema |
-| `ai/` | prompts, output schema, eval cases, recorded answers, results |
-| `slack/` | Slack app manifest and setup |
-| `scripts/` | VM setup, backups, policy tooling |
-| `tests/` | the end-to-end demo |
-| `docs/` | architecture, design decisions, runbooks, operations notes, [`configuration.md`](docs/configuration.md) (where to change what) |
+| `workflows/` | `exports/` (importable n8n workflows), `code/` (Code-node JavaScript), `sql/` (queries), `specs/` (workflow specifications) |
+| `policies/` | the remediation policy and its JSON Schema |
+| `k8s/` | cluster manifests: namespaces, RBAC, alert rules, Helm values, test workloads, load-test Jobs |
+| `ai/` | prompt, output schema and evaluation cases |
+| `slack/` | Slack app manifest |
+| `apps/chaos-app/` | the test workload used to prove the platform works |
+| `k6/` | load-test scenarios |
+| `scripts/`, `Taskfile.yaml` | installation, tunnel, policy and backup helpers; `task` lists every task |
+| `tests/` | an end-to-end demo that needs no cluster |
+| `docs/` | the documentation above |
 
-## Documentation
+## License
 
-- [Architecture](docs/architecture.md) and [design decisions](docs/design-decisions.md)
-- [Runbooks](docs/runbooks.md), one section per alert type
-- [Live testing guide](docs/live-testing.md)
-- [Failure behaviour](docs/failure-behaviour.md), [recovery](docs/recovery.md), [alert fallback checks](docs/verify-alerting.md), [hardening](docs/hardening.md)
-- [Limitations and future work](docs/limitations-and-future-work.md)
-- [Chaos-app CI](docs/ci-chaos-app.md)
-
-## Status and honesty
-
-Confirmed running: the platform stack, the cluster, ingest, diagnose, Slack notifications, the error handler, and the AI eval with live Gemini calls. Built but not yet confirmed on real cluster incidents: the real remediation and verification path, the k6 scenarios, and the Alertmanager fallback routes. In one n8n run the stored AI answer was marked invalid (too many evidence references); that has not been re-checked. Known limits, including NetworkPolicy enforcement on kind and detection gaps, are in [`docs/limitations-and-future-work.md`](docs/limitations-and-future-work.md).
-
-n8n Community Edition is source-available under n8n's Sustainable Use License, which is fine for a portfolio project; check the terms before commercial use. It has no RBAC or projects, so team isolation here comes from per-team ServiceAccounts, namespace allowlists and the policy.
+MIT, see [LICENSE](LICENSE). n8n Community Edition is source-available under the [Sustainable Use License](https://docs.n8n.io/sustainable-use-license/); read its terms before commercial use.

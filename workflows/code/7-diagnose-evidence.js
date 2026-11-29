@@ -309,10 +309,12 @@ if (rs && rs.length) {
   const newest = rs[0], prev = rs[1];
   const ref = Date.parse(incident.started_at) || Date.now();
   const age = (ref - Date.parse(newest.created)) / 60000;
-  if (age >= -5 && age <= RECENT_ROLLOUT_MIN) {
-    const changed = prev && JSON.stringify(prev.images) !== JSON.stringify(newest.images);
+  // The first revision of a Deployment is not a change that can break anything: with no earlier revision there is no rollout to blame
+  // (a brand-new workload would otherwise always look like a bad rollout). A new revision with the same image is only weak evidence.
+  if (prev && age >= -5 && age <= RECENT_ROLLOUT_MIN) {
+    const changed = JSON.stringify(prev.images) !== JSON.stringify(newest.images);
     rolloutChanged = Boolean(changed);
-    hint('recent_rollout', 'deployment', 'strong',
+    hint('recent_rollout', 'deployment', changed ? 'strong' : 'weak',
       `revision ${newest.revision} was created ${Math.max(0, Math.round(age))} min before the incident` +
       (changed ? `; image changed from ${prev.images.join(',')} to ${newest.images.join(',')}` : ''), ['replicasets:' + incident.workload.split('/')[1]]);
   }

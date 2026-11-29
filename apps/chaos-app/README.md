@@ -31,8 +31,10 @@ One source, two builds. `--build-arg FAULTY=true` makes `/healthz` fail and logs
 `required upstream config missing: UPSTREAM_URL is not set`, so the evidence has a real cause for
 Gemini to find. Rolling it out gives unavailable replicas and a failed rollout (`progressDeadlineSeconds: 60`).
 
-- Good: `kube-resolve/chaos-app:1.0.0`
-- Faulty: `kube-resolve/chaos-app:1.1.0-faulty`
+- Good: `<user>/chaos-app:<version>`
+- Faulty: `<user>/chaos-app:<version>-fault`
+
+Both are built by CI (see `docs/testing.md`).
 
 ## Metrics
 
@@ -42,9 +44,9 @@ Gemini to find. Rolling it out gives unavailable replicas and a failed rollout (
 
 ## Build and run
 
-The image is built by CI (`.github/workflows/chaos-app.yaml`, see `docs/ci-chaos-app.md`). The manifests are in `k8s/manifests/workloads/`
+The image is built by CI (`.github/workflows/chaos-app.yaml`; see "The images" in `docs/testing.md`). The manifests are in `k8s/manifests/workloads/`
 and are applied with the root Taskfile (`task workload:up NAME=<manifest>`, `task workload:down NAME=<manifest>`). Load scenarios are in `k6/`
-(`task k6:run SCENARIO=<scenario>`). See `docs/live-testing.md`.
+(`task k6:run SCENARIO=<scenario>`). See `docs/testing.md`.
 
 ## Manifests
 
@@ -54,9 +56,3 @@ and are applied with the root Taskfile (`task workload:up NAME=<manifest>`, `tas
 - `k8s/manifests/workloads/chaos-app-pvc.yaml`: PVC (default StorageClass) plus a single-replica Deployment (`Recreate`) named `chaos-app-pvc`. For bound and Pending PVC scenarios; on kind the size is not enforced.
 - `k8s/manifests/workloads/chaos-app-fulldisk.yaml`: `chaos-app-fulldisk` with a 100Mi `emptyDir` `sizeLimit`; `/fill` past it gets the pod evicted (not tested on kind).
 - Both live in the `workloads` namespace, which `n8n-diagnose` and `n8n-remediate` already cover.
-
-## Not done yet
-
-- podinfo in `k8s/workloads/podinfo.yaml` is untouched. Once chaos-app works, remove it from the cluster with
-  `kubectl --context kind-kube-resolve -n workloads delete deployment,service podinfo`.
-- Scenario manifests (bad image tag, missing secret, unbound PVC, and so on) live in `k8s/manifests/workloads/`.

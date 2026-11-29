@@ -1,61 +1,77 @@
-# Workflow `01 ingest` (build in the n8n UI)
+# 01 ingest
 
-Purpose: turn an Alertmanager webhook into one incident per workload and alert type: create, deduplicate,
-reopen or resolve, and start the orchestrator for new and reopened ones. Alertmanager gets its 200 straight
-away, so it never retries.
+## Purpose
 
-Cluster API base used below: `https://kube-resolve-control-plane:6443`. Credentials are in `docs/n8n-credentials.md`.
-Node names matter: the Code snippets look up `Validate and split` and `Owner step 1` by name.
+Receives alerts from Alertmanager and turns them into incidents. It checks the sender, validates the payload, finds the Deployment that owns each failing pod, groups alerts into one record per problem, fingerprints it, and creates, updates, reopens or resolves the incident. A new or reopened incident starts the orchestrator.
 
-## Nodes, in order
+## Trigger
 
-| # | Node (exact name) | Type | Settings |
+Webhook `POST /webhook/alertmanager`, authenticated with the `alertmanager_webhook_token` credential. The response is sent by a `Respond to Webhook` node after the incident is stored.
+
+## Input and output
+
+Input: an Alertmanager v4 webhook body. Output: HTTP 200 to Alertmanager once the incident is stored.
+
+## Nodes
+
+In execution order.
+
+| Node | Type | What it does | Code or SQL |
 |---|---|---|---|
-| 1 | `Alertmanager webhook` | Webhook | POST, path `alertmanager`, Authentication = Header Auth `ingest-webhook`, Respond = **Immediately** |
-| 2 | `Validate and split` | Code, Run Once for All Items | paste `workflows/code/1-validate-split.js` |
-| 3 | `Has pod?` | IF | `{{ $json.needs_owner }}` is true (boolean). true goes to 4, false goes to Merge input 3 |
-| 4 | `GET pod` | HTTP Request | GET `https://kube-resolve-control-plane:6443/api/v1/namespaces/{{ $json.namespace }}/pods/{{ $json.pod }}`; Auth = Header Auth `k8s-diagnose`; Options: Timeout 5000, **Never Error** on, **Include Response Headers and Status** on; Settings: On Error = **Continue (regular output)** |
-| 5 | `Owner step 1` | Code, Run Once for Each Item | paste `workflows/code/2-owner-step-1.js` |
-| 6 | `Needs ReplicaSet?` | IF | `{{ $json.needs_rs }}` is true. true goes to 7, false goes to Merge input 2 |
-| 7 | `GET ReplicaSet` | HTTP Request | same options as 4, URL `https://kube-resolve-control-plane:6443/apis/apps/v1/namespaces/{{ $json.namespace }}/replicasets/{{ $json.rs_name }}` |
-| 8 | `Owner step 2` | Code, Run Once for Each Item | paste `workflows/code/3-owner-step-2.js`, output to Merge input 1 |
-| 9 | `Merge alerts` | Merge | Mode Append, Number of Inputs 3 (1 = Owner step 2, 2 = Needs ReplicaSet false, 3 = Has pod false) |
-| 10 | `Build record` | Code, Run Once for All Items | paste `workflows/code/4-build-record.js` |
-| 11 | `Fingerprint` | Crypto | Action Hash, Type SHA256, Value `{{ $json.fingerprint_input }}`, Property Name `fingerprint`, Encoding HEX |
-| 12 | `Firing?` | IF | `{{ $json.status }}` equals `firing` |
-| 13 | `Upsert incident` (true) | Postgres | Execute Query, credential `incident-store`, query = `workflows/sql/ingest-firing.sql`, Query Parameters = `{{ [JSON.stringify($json)] }}` |
-| 14 | `Needs orchestration?` | IF | `{{ ['created','reopened'].includes($json.outcome) && !!$json.incident_id }}` is true |
-| 15 | `Start orchestrator` (true) | Execute Workflow | workflow `02 orchestrator`, Wait for Sub-Workflow Completion **off**, input `incident_id` = `{{ $json.incident_id }}` |
-| 16 | `Resolve incident` (false of 12) | Postgres | same credential, query = `workflows/sql/ingest-resolved.sql`, same Query Parameters |
+| Alertmanager webhook | Webhook | Receives the POST from Alertmanager and checks the bearer token. Answers later, through a Respond to Webhook node. |  |
+| Settings | Execute Workflow | Calls `17 settings` and keeps the shared values (addresses, Slack channel, tuning) for the nodes after it. |  |
+| Validate and split | Code | Checks that the body is an Alertmanager v4 payload and that names are valid Kubernetes names, then outputs one item per alert (namespace, pod, alert type, status, severity, times, summary). Throws on a malformed payload. | `workflows/code/1-validate-split.js` |
+| Has pod? | IF | True when the alert names a pod whose owner must be looked up; false skips the lookups. |  |
+| GET pod | HTTP Request | Reads the pod from the Kubernetes API (`k8s-diagnose`) to find its owner. Continues on error, because the pod may already be gone. |  |
+| Merge alerts | Merge | Joins the lookup branches back into one stream. |  |
+| Owner step 1 | Code | Reads the pod's owner reference. A ReplicaSet owner is passed on for a second lookup. If the pod cannot be read, the workload is guessed from the pod name and the guess is recorded. | `workflows/code/2-owner-step-1.js` |
+| Build record | Code | Groups the alerts into one record per cluster, namespace, workload and alert type. Several pods of one workload become one record with a list of pods. The record is `firing` while any pod still fires, so one recovered pod never resolves an incident that another pod still keeps open. | `workflows/code/4-build-record.js` |
+| Needs ReplicaSet? | IF | True when the owner is a ReplicaSet and the Deployment name has not been resolved yet. |  |
+| Fingerprint | Crypto | Hashes the fingerprint input (cluster, namespace, workload, alert type) with SHA-256. |  |
+| GET ReplicaSet | HTTP Request | Reads the ReplicaSet from the Kubernetes API to find its owning Deployment. Continues on error. |  |
+| Firing? | IF | True: store or update the incident. False: resolve it. |  |
+| Owner step 2 | Code | Sets the workload to `deployment/<name>` from the ReplicaSet's owner. If the ReplicaSet is gone, the trailing hash is stripped from its name instead. | `workflows/code/3-owner-step-2.js` |
+| Upsert incident | Postgres | Creates the incident, updates the open one with the same fingerprint, or reopens a recently resolved one (inside the reopen window, keeping the attempt count). Returns the outcome. | `workflows/sql/ingest-firing.sql` |
+| Resolve incident | Postgres | Marks the incident resolved when every alert for the fingerprint has cleared. Applies to incidents that are new, investigating, analyzed, awaiting approval or escalated, and closes a pending approval. Incidents that are remediating or verifying are only logged, because `09 verify` decides those. | `workflows/sql/ingest-resolved.sql` |
+| Respond OK | Respond to Webhook | Answers Alertmanager with 200 after the incident is stored. A failed store returns an error instead, so Alertmanager retries. |  |
+| Respond OK (resolved) | Respond to Webhook | Answers Alertmanager with 200 for the resolved path. |  |
+| Needs orchestration? | IF | True when the outcome is `created` or `reopened`. |  |
+| Start orchestrator | Execute Workflow | Calls `02 orchestrator` with the incident id. |  |
 
-Add a Sticky Note stating: input (Alertmanager v4 payload), output (incident rows and timeline events),
-failure behaviour (bad payload throws; API failure falls back to a name guess, recorded as `workload_resolved=false`).
+## Connections
 
-## Decisions baked into the nodes
+- Alertmanager webhook -> Settings
+- Settings -> Validate and split
+- Validate and split -> Has pod?
+- Has pod? (true) -> GET pod
+- Has pod? (false) -> Merge alerts
+- GET pod -> Owner step 1
+- Merge alerts -> Build record
+- Owner step 1 -> Needs ReplicaSet?
+- Build record -> Fingerprint
+- Needs ReplicaSet? (true) -> GET ReplicaSet
+- Needs ReplicaSet? (false) -> Merge alerts
+- Fingerprint -> Firing?
+- GET ReplicaSet -> Owner step 2
+- Firing? (true) -> Upsert incident
+- Firing? (false) -> Resolve incident
+- Owner step 2 -> Merge alerts
+- Upsert incident -> Respond OK
+- Resolve incident -> Respond OK (resolved)
+- Respond OK -> Needs orchestration?
+- Needs orchestration? (true) -> Start orchestrator
+- Needs orchestration? (false) -> ends
 
-- **Fingerprint** = SHA-256 of `cluster|namespace|workload|alert_type`, for example
-  `kube-resolve|workloads|deployment/chaos-app|CrashLoopBackOff`, which hashes to
-  `9602e83348e6d6c7a62350e6e0a135cc6550e4524693fcd6d7a3c78e09ad59bc`. Use it to check the Crypto node.
-  The Crypto node is used because Code nodes cannot `require('crypto')` unless you allow built-ins in the container.
-- **Several pods of one workload** become one record with a `pods` list. If any pod still fires, the record
-  is firing, so one pod clearing never resolves the incident.
-- **Workload resolution:** Pod to ReplicaSet to Deployment through the API. If the pod or ReplicaSet is already
-  gone (typical for a resolved alert after a restart), the name is parsed instead and recorded as a guess.
-  The guess covers Deployment and StatefulSet naming only.
-- **Node alerts** use namespace `_cluster`, workload `node/<name>`, and `group_key` = node name.
-- **PVC alerts** use workload `pvc/<name>`; **DeploymentUnavailable** uses `deployment/<name>`. They are separate
-  incidents from pod alerts of the same fault (different alert type); linking them is a later improvement.
-- **Resolved handling:** open incidents in new, investigating, analyzed, awaiting_approval or escalated become
-  resolved (a pending approval is closed as expired). Remediating or verifying incidents are only logged;
-  `09 verify` decides those.
-- **Reopen window** is 30 minutes, a constant in `Build record`.
-  `attempt_count` is kept across a reopen, so the attempt limit still protects against loops.
-- **Race:** the SQL was tried with 20 simultaneous identical alerts: one incident, 19 duplicates, no errors.
+## Calls and called by
 
-## First-run checks (unverified until you run it)
+Calls: `02 orchestrator`, `17 settings`.
 
-1. Crypto node keeps the other fields on the item (if it replaces them, add a Set node or use a Code node to merge).
-2. `Merge alerts` runs once with all items. If it fires several times, replace it with a Code node that reads
-   the three branches.
-3. HTTP nodes with **Never Error** still give `statusCode` and `body` (the snippets rely on both).
-4. Postgres node accepts the array form of Query Parameters on your n8n version (2.43.5).
+Called by: none (it is started by its trigger).
+
+## Reads and writes
+
+Reads the pod and ReplicaSet from the Kubernetes API. Writes `incidents` and `incident_events`, and closes a pending row in `approvals`. Uses `cluster.name`, `cluster.api_url` and `incident.reopen_window_minutes` from `17 settings`.
+
+## Failure behaviour
+
+The answer to Alertmanager is sent only after the store succeeds, so a database failure makes Alertmanager retry; the upsert is idempotent on the fingerprint. A malformed payload throws and is reported by `10 error-handler`. The workflow's Error Workflow is `10 error-handler`.

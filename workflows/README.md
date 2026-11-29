@@ -1,13 +1,12 @@
 # workflows/
 
-The n8n workflows are built by hand in the editor. This folder holds what you paste into them and the specs.
-Exported workflow JSON goes in `workflows/exports/` once the workflows are finished (credentials are never exported).
+The n8n workflows are built in the n8n editor. This folder holds the importable workflows and everything pasted into them.
 
 | Folder | What |
 |---|---|
-| `specs/` | Node-by-node build specs: `01-ingest.md`, `02-orchestrator-and-06-notify.md`, `03-diagnose.md`, `04-policy-remediate-verify.md`, `05-approval-flow.md`, `06-ai-analyze.md` |
-| `code/` | Code-node snippets, pasted as they are (`1-validate-split.js` ... `19-ai-provider-error.js`; `17-ai-build-prompt.js` carries a copy of `ai/prompts/diagnose-v1.txt`, refreshed by `task ai:sync`) |
-| `sql/` | Queries for the Postgres nodes |
+| `exports/` | The 18 workflows as 20 n8n JSON files (08 is three files), ready to import ([docs/runbook.md](../docs/runbook.md), Part 5). Credentials are never exported |
+| `specs/` | One document per workflow: its trigger, the nodes it contains and how they connect. Start at [specs/README.md](specs/README.md) |
+| `code/` | The JavaScript of the Code nodes. Each file names its node and workflow in its first line |
+| `sql/` | The queries of the Postgres nodes. Each file names its node and workflow in its first line |
 
-Every snippet and query is covered by `tests/` (see `tests/README.md`). Change one here and run `tests/run.sh unit`
-and `tests/run.sh sql`.
+After you change a workflow in the editor, export it again into `exports/`. After you change a file in `code/` or `sql/`, paste it into its node: the nodes hold their own copy. Start a pasted query at its first line of SQL, because n8n evaluates every double-brace expression, even inside a comment.

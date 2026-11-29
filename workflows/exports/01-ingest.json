@@ -153,7 +153,7 @@
     },
     {
       "parameters": {
-        "url": "=https://kube-resolve-control-plane:6443/apis/apps/v1/namespaces/{{ $json.namespace }}/replicasets/{{ $json.rs_name }}",
+        "url": "={{ $('Settings').first().json.data.cluster.api_url }}/apis/apps/v1/namespaces/{{ $json.namespace }}/replicasets/{{ $json.rs_name }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
@@ -677,7 +677,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "0c692d59-5ecc-422f-a20e-3995583e3992",
+  "versionId": "4e7f249f-a0d7-4996-b082-c46c859fa388",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"

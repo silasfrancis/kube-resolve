@@ -17,7 +17,7 @@
     {
       "parameters": {
         "mode": "raw",
-        "jsonOutput": "{\n  \"cluster\":    { \"name\": \"kube-resolve\", \"api_url\": \"https://kube-resolve-control-plane:6443\" },\n  \"prometheus\": { \"url\": \"http://kube-resolve-control-plane:30090\" },\n  \"loki\":       { \"url\": \"http://kube-resolve-control-plane:30310\" },\n  \"incident\":   { \"reopen_window_minutes\": 30 },\n\"diagnosis\": { \"lookback_minutes\": 30, \"recent_rollout_minutes\": 30, \"cpu_near_limit_ratio\": 0.8, \"memory_near_limit_ratio\": 0.9, \"max_pods\": 3, \"log_tail_lines\": 200, \"max_log_lines\": 100, \"max_log_bytes\": 8000, \"max_events\": 15 },\n  \"slack\":      { \"alerts_channel_id\": \"C0CC3161XU4\", \"thread_hours\": 1 },\n  \"urls\":       { \"grafana_public\": \"https://grafana.lefrancis.org\", \"prometheus_public\": \"https://prometheus.lefrancis.org\" }\n}",
+        "jsonOutput": "{\n  \"cluster\":    { \"name\": \"kube-resolve\", \"api_url\": \"https://kube-resolve-control-plane:6443\" },\n  \"prometheus\": { \"url\": \"http://kube-resolve-control-plane:30090\" },\n  \"loki\":       { \"url\": \"http://kube-resolve-control-plane:30310\" },\n  \"incident\":   { \"reopen_window_minutes\": 30 },\n\"diagnosis\": { \"lookback_minutes\": 30, \"recent_rollout_minutes\": 30, \"cpu_near_limit_ratio\": 0.8, \"memory_near_limit_ratio\": 0.9, \"max_pods\": 3, \"log_tail_lines\": 200, \"max_log_lines\": 100, \"max_log_bytes\": 8000, \"max_events\": 15 },\n  \"slack\":      { \"alerts_channel_id\": \"C0CC3161XU4\", \"thread_hours\": 6 },\n  \"urls\":       { \"grafana_public\": \"https://grafana.lefrancis.org\", \"prometheus_public\": \"https://prometheus.lefrancis.org\" }\n}",
         "options": {}
       },
       "type": "n8n-nodes-base.set",
@@ -90,7 +90,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "0e7b1079-ae16-43e0-a0b9-d8171e9a3435",
+  "versionId": "7e497c12-f8e0-47b1-a1c1-cd3f00bd3788",
   "meta": {
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"
   },

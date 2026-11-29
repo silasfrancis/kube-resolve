@@ -22,7 +22,7 @@
       "typeVersion": 1.3,
       "position": [
         0,
-        160
+        64
       ],
       "id": "55d89f71-1b38-4286-8fbf-828e8074d351",
       "name": "Execute Workflow Trigger"
@@ -39,7 +39,7 @@
       "typeVersion": 2.8,
       "position": [
         448,
-        160
+        64
       ],
       "id": "d4313e5c-ffba-4708-a6eb-abec968ebbcb",
       "name": "Request action",
@@ -58,7 +58,7 @@
       "typeVersion": 2,
       "position": [
         672,
-        160
+        64
       ],
       "id": "7c75dca4-6f2d-436f-9b68-43eabafcdc0a",
       "name": "Build restart request"
@@ -92,7 +92,7 @@
       "typeVersion": 2.4,
       "position": [
         896,
-        -32
+        64
       ],
       "id": "90c0878e-584a-4e05-86ea-c47ef52003ba",
       "name": "Skipped?"
@@ -125,8 +125,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        896,
-        256
+        1120,
+        160
       ],
       "id": "975b5510-2525-433a-b6d1-ac490cd7e98c",
       "name": "Dry run?"
@@ -149,8 +149,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1120,
-        352
+        1344,
+        256
       ],
       "id": "875f45c0-8977-4b8f-a7c8-8df467597b28",
       "name": "Baseline",
@@ -193,8 +193,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1344,
-        352
+        1568,
+        256
       ],
       "id": "4e95d558-ed7d-4c09-93f5-31aafe929e5b",
       "name": "Restart",
@@ -212,8 +212,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1568,
-        352
+        1792,
+        256
       ],
       "id": "ffb4c2e4-6813-48a8-bfa5-69c21d097bee",
       "name": "Evaluate patch"
@@ -229,8 +229,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        1792,
-        352
+        2016,
+        256
       ],
       "id": "af7c5f93-be19-4c4b-aec4-165fbf15c8b7",
       "name": "Finish action",
@@ -269,8 +269,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        2016,
-        352
+        2240,
+        256
       ],
       "id": "ece149e0-a4d0-47ad-963f-05d90d0c11c6",
       "name": "Succeeded?"
@@ -319,8 +319,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
-        2240,
-        256
+        2464,
+        160
       ],
       "id": "ae31abf0-0dbc-491c-9bde-9c02153d934f",
       "name": "Verify"
@@ -336,8 +336,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        1120,
-        160
+        1344,
+        64
       ],
       "id": "ad6e783d-2e2d-45ad-9bb4-f59038e1ceed",
       "name": "Finish dry run",
@@ -368,8 +368,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1344,
-        160
+        1568,
+        64
       ],
       "id": "088d5334-8562-47a3-9a2c-7eb424ce6c90",
       "name": "Return dry run"
@@ -381,8 +381,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2240,
-        448
+        2464,
+        352
       ],
       "id": "6fb341d7-08c5-4478-bb25-c89245321705",
       "name": "Return failed"
@@ -394,8 +394,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2464,
-        256
+        2688,
+        160
       ],
       "id": "afb618ac-b293-4c68-932b-a64221d602cd",
       "name": "Return"
@@ -423,7 +423,7 @@
       "typeVersion": 1.4,
       "position": [
         224,
-        160
+        64
       ],
       "id": "d4b87717-a33b-4ea0-a0e7-d20e683b0084",
       "name": "Settings"
@@ -460,11 +460,6 @@
             "node": "Skipped?",
             "type": "main",
             "index": 0
-          },
-          {
-            "node": "Dry run?",
-            "type": "main",
-            "index": 0
           }
         ]
       ]
@@ -474,6 +469,13 @@
         [
           {
             "node": "Return skipped",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Dry run?",
             "type": "main",
             "index": 0
           }
@@ -603,7 +605,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "ea76e666-b864-44cc-9b96-7d86303c8553",
+  "versionId": "36ef2269-4a6e-4cf9-b580-81f821fb59e1",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3b9b479facc4fb9991c39ca0315ccf1d8dcdbf3274b8abfc27961c59eeb1f598"

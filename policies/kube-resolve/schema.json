@@ -120,7 +120,7 @@
       "properties": { "stale_minutes": { "type": "integer", "minimum": 5 } }
     },
     "ai": {
-      "description": "Optional: a missing `ai` heading means the AI step is off. The AI analyses and presents; this file, written by people, decides. See workflows/specs/06-ai-analyze.md.",
+      "description": "Optional: a missing `ai` heading means the AI step is off. The AI analyses and presents; this file, written by people, decides. See workflows/specs/04-ai-analyze.md.",
       "type": "object",
       "required": ["enabled", "mode", "model", "min_confidence", "max_calls_per_minute", "max_calls_per_day", "max_evidence_chars"],
       "additionalProperties": false,
