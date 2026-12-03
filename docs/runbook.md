@@ -49,7 +49,6 @@ How the parts fit together:
 1. Get the repository onto the host (`git clone`) and open a shell in it. Every command below runs from the repository root.
 2. Check the host and install the tools (Docker Engine with Compose, `kubectl`, `task`, `helm`):
    ```bash
-   bash scripts/preflight.sh
    bash scripts/install-tools.sh
    ```
    Log out and in again so the `docker` group applies. The installer also installs `kind`; you do not need it for a real cluster.
