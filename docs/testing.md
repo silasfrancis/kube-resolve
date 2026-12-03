@@ -33,7 +33,7 @@ The platform treats the sandbox like any other cluster: it is reached through an
 | none | `chaos-app-bad-image` | image pull failure with no earlier revision |
 | none | `chaos-app-pvc` | a claim that can never bind |
 
-**The images.** The manifests pull `silasfrancis/chaos-app:<tag>` from Docker Hub. To use your own, fork the repository, add the repository variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with Read and Write), and run the workflow `.github/workflows/chaos-app.yaml` (it also runs on a push to `main` that touches `apps/chaos-app/`). It pushes, for `linux/amd64` and `linux/arm64`, `<user>/chaos-app:<version>` and `<user>/chaos-app:<version>-fault`. Then set the `image:` lines in `k8s/manifests/workloads/` to your tags (`-fault` for `chaos-app-bad-rollout`). Nothing in the repository builds or loads images into the cluster.
+**The images.** The manifests pull `silasfrancis/chaos-app:<tag>` from a public Docker Hub repository. It is built for `linux/amd64` and `linux/arm64` platforms.
 
 ## 1. Build the sandbox
 
@@ -207,7 +207,4 @@ If you recreate the cluster, its tokens and CA change: run `task cluster:up` aga
 
 ## Known sandbox limits
 
-- NetworkPolicies are only enforced if the cluster's network plugin enforces them; kind's default may not. To make them real, create the cluster with the default CNI disabled and install Calico or Cilium.
-- A crash-loop run can take 20 minutes or more because the kubelet back-off grows to five minutes.
-- The alert expressions were written without being tuned against real load; a missing alert may be a rule problem, not a pipeline problem.
 - After a host reboot the kind node containers may not start by themselves: `docker ps -a`, `docker start <node>`, then `task cluster:api-check`.
