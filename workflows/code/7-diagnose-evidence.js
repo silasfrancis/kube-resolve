@@ -113,6 +113,8 @@ function deploymentSummary(d) {
     available: st.availableReplicas || 0, unavailable: st.unavailableReplicas || 0,
     strategy: spec.strategy && spec.strategy.type, progressDeadlineSeconds: spec.progressDeadlineSeconds,
     images: images(spec.template && spec.template.spec), conditions: conds(st.conditions),
+    // when the Deployment controller last made progress on a rollout (a rollout back to an old template reuses its ReplicaSet, whose creation time is then old)
+    progressUpdated: ((st.conditions || []).find((c) => c.type === 'Progressing') || {}).lastUpdateTime || null,
   };
 }
 function replicaSetsSummary(body, deployment) {
@@ -304,18 +306,22 @@ let rollback = { available: false, from_revision: null, to_revision: null, age_m
 if (rs && rs.length) {
   const cur = rs[0];
   const target = rs.slice(1).find((r) => JSON.stringify(r.images) !== JSON.stringify(cur.images));
+  // When did the current revision start rolling out? A ReplicaSet is reused when you go back to an old template, so its creation time can be days
+  // old; the Deployment's last progress time is then the better answer. Use the later of the two.
+  const progressAt = Date.parse(dep && dep.progressUpdated);
+  const changedAt = Math.max(Date.parse(cur.created), Number.isFinite(progressAt) ? progressAt : 0);
   rollback = { available: Boolean(target), from_revision: cur.revision, to_revision: target ? target.revision : null,
-               age_minutes: Math.max(0, Math.round((Date.now() - Date.parse(cur.created)) / 60000)) };
+               age_minutes: Math.max(0, Math.round((Date.now() - changedAt) / 60000)) };
   const newest = rs[0], prev = rs[1];
   const ref = Date.parse(incident.started_at) || Date.now();
-  const age = (ref - Date.parse(newest.created)) / 60000;
+  const age = (ref - changedAt) / 60000;
   // The first revision of a Deployment is not a change that can break anything: with no earlier revision there is no rollout to blame
   // (a brand-new workload would otherwise always look like a bad rollout). A new revision with the same image is only weak evidence.
-  if (prev && age >= -5 && age <= RECENT_ROLLOUT_MIN) {
+  if (prev && age >= -15 && age <= RECENT_ROLLOUT_MIN) {
     const changed = JSON.stringify(prev.images) !== JSON.stringify(newest.images);
     rolloutChanged = Boolean(changed);
     hint('recent_rollout', 'deployment', changed ? 'strong' : 'weak',
-      `revision ${newest.revision} was created ${Math.max(0, Math.round(age))} min before the incident` +
+      `revision ${newest.revision} started rolling out ${Math.max(0, Math.round(age))} min before the incident` +
       (changed ? `; image changed from ${prev.images.join(',')} to ${newest.images.join(',')}` : ''), ['replicasets:' + incident.workload.split('/')[1]]);
   }
 }
