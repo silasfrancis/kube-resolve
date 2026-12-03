@@ -1,7 +1,7 @@
 name: PR Branch Policy
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize]
 
 permissions:
@@ -15,7 +15,7 @@ jobs:
 
     env:
       MAIN_BRANCH: "main"
-      ALLOWED_PREFIXES: "features/ fix/ chore/ refactor/ docs/"
+      ALLOWED_PREFIXES: "feature/ fix/ chore/ refactor/ docs/"
       HEAD: ${{ github.event.pull_request.head.ref }}
       BASE: ${{ github.event.pull_request.base.ref }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
