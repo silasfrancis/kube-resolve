@@ -38,7 +38,11 @@ if (dep && items) {
   out.baseline = { replicas: dep.spec.replicas, ready: (dep.status && dep.status.readyReplicas) || 0,
     generation: dep.metadata && dep.metadata.generation, revision: fromRev };
   if (Number.isInteger(fromRev) && current && Number.isFinite(current.created)) {
-    const age = Math.max(0, Math.round((Date.now() - current.created) / 60000));
+    // A ReplicaSet is reused when you go back to an old template, so its creation time can be days old. The Deployment's last progress
+    // time says when this revision started rolling out; use the later of the two.
+    const progress = ((((dep.status || {}).conditions) || []).find((c) => c.type === 'Progressing') || {}).lastUpdateTime;
+    const changedAt = Math.max(current.created, Number.isFinite(Date.parse(progress)) ? Date.parse(progress) : 0);
+    const age = Math.max(0, Math.round((Date.now() - changedAt) / 60000));
     out.from_revision = fromRev; out.age_minutes = age;
     out.to_revision = target ? target.revision : null;
     out.params_json = JSON.stringify({ from_revision: fromRev, to_revision: out.to_revision, age_minutes: age });

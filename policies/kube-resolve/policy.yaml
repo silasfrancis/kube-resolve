@@ -1,5 +1,5 @@
-# Remediation policy. Git-managed: reviewed in pull requests, validated in CI, loaded into the policy_config table
-# by `bash scripts/policy-seed.sh`. n8n reads the table (workflow 13 config); workflows never write it.
+# Remediation policy. Loaded into the policy_config tableby `bash scripts/policy-seed.sh`. 
+# n8n reads the table (workflow 13 config); workflows never write it.
 #
 # The AI analyses the evidence and presents it to a person. This file is written by people and it decides. Anything not
 # allowed here is never done, whatever the AI says. Where the AI disagrees with a rule below, or is not highly confident,

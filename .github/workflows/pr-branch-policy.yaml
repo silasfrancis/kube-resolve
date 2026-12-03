@@ -1,0 +1,83 @@
+name: PR Branch Policy
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  enforce-branch-policy:
+    name: Enforce Branch Policy
+    runs-on: ubuntu-24.04
+
+    env:
+      MAIN_BRANCH: "main"
+      ALLOWED_PREFIXES: "feature/ fix/ chore/ refactor/ docs/"
+      HEAD: ${{ github.event.pull_request.head.ref }}
+      BASE: ${{ github.event.pull_request.base.ref }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      AUTHOR: ${{ github.event.pull_request.user.login }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+
+    steps:
+      - name: Enforce branch policy
+        shell: bash
+        run: |
+          echo "PR #${PR_NUMBER} — ${HEAD} → ${BASE}"
+
+          ALLOWED=false
+
+          if [[ "${BASE}" == "${MAIN_BRANCH}" ]]; then
+            for prefix in ${ALLOWED_PREFIXES}; do
+              if [[ "${HEAD}" == "${prefix}"* ]]; then
+                ALLOWED=true
+                break
+              fi
+            done
+          fi
+
+          if [[ "${ALLOWED}" == "true" ]]; then
+            echo "Branch policy: allowed — ${HEAD} → ${BASE}"
+            exit 0
+          fi
+
+          if [[ "${BASE}" == "${MAIN_BRANCH}" ]]; then
+            REASON="PRs to \`${MAIN_BRANCH}\` must come from a branch starting with one of: \`features/\`, \`fix/\`, \`chore/\`, \`refactor/\`, or \`docs/\`."
+          else
+            REASON="PRs may only target \`${MAIN_BRANCH}\`."
+          fi
+
+          gh pr comment "${PR_NUMBER}" \
+            --repo "${REPO}" \
+            --body "$(cat <<EOF
+          👋 Hi @${AUTHOR},
+
+          This PR has been closed because it does not follow the branch policy.
+
+          **Reason:** ${REASON}
+
+          ---
+          **Allowed Branch Paths:**
+
+          | From | To |
+          |---|---|
+          | \`features/*\` | \`${MAIN_BRANCH}\` |
+          | \`fix/*\` | \`${MAIN_BRANCH}\` |
+          | \`chore/*\` | \`${MAIN_BRANCH}\` |
+          | \`refactor/*\` | \`${MAIN_BRANCH}\` |
+          | \`docs/*\` | \`${MAIN_BRANCH}\` |
+
+          Example: \`features/user-auth\` or \`fix/login-bug\`
+
+          If you believe this was closed in error, please contact @silasfrancis.
+          EOF
+          )"
+
+          gh pr close "${PR_NUMBER}" --repo "${REPO}"
+
+          echo "::error::PR #${PR_NUMBER} closed — branch policy violation: ${HEAD} → ${BASE}"
+          exit 1
