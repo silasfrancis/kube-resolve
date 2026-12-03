@@ -37,9 +37,9 @@ This document explains how KubeResolve behaves: how an incident is investigated,
 
 The **AI analyses and presents. The policy decides.**
 
-- The policy file `policies/kube-resolve/policy.yaml` is written and reviewed by people. Anything it does not allow is never done, whatever the AI says.
+- The policy file `policies/kube-resolve/policy.yaml` is written and reviewed by people. Anything it does not allow is never done, no matter what the AI model says.
 - The AI's answer is shown in Slack next to the decision, so the person who approves sees both views.
-- The AI's category can only **add** a block on an action, and only when its confidence reaches `ai.min_confidence` (default `high`) and it agrees with the diagnosis findings. When it disagrees, conflicts, or is less confident, the rules stand and the person sees both views. An automatic restart stays automatic when the AI says `none`; a rollback still waits for approval.
+- The AI's category can only **add** a block on Slack for an action when its confidence reaches `ai.min_confidence` (default `high`) and it agrees with the diagnosis findings. When it disagrees, conflicts, or is less confident, the rules stand and the person sees both views. An automatic restart stays automatic when the AI says `none`; a rollback still waits for approval.
 - In `propose` mode, when the policy has no action for a cause, the AI may propose one. A proposal is never automatic: it always goes to a person, and every guard still applies.
 - Numbers (replica counts, steps) never come from the AI or from an approval. They are computed from the live Deployment and bounded by the policy.
 - Why: a model is wrong sometimes, and logs can contain text written to manipulate it. The blast radius should not depend on the model being right.
@@ -218,7 +218,7 @@ The model receives redacted, size-capped evidence plus the deterministic hints, 
 | Kubernetes API, Prometheus or Loki unreachable | `03 diagnose` stores `collection_error` evidence and carries on; the AI says unknown or low confidence; policy will not act on missing evidence |
 | The API fails during a remediation | The action is recorded `failed`, `09 verify` does not run and the incident is escalated |
 | Gemini unavailable, rate limited, or answers invalid JSON | An `ai_analyses` row records it, Slack says so, the policy decides on rules alone |
-| Our own AI call limit reached | No call is made; the analysis is recorded as unavailable with reason `rate_limited_local` |
+| Your own AI call limit reached | No call is made; the analysis is recorded as unavailable with reason `rate_limited_local` |
 | A Slack message cannot be posted | Incident state is unaffected (it is in PostgreSQL); the message catches up at the next update, and thread lines are retried |
 | PostgreSQL is down when an alert arrives | `01 ingest` fails before answering, so Alertmanager retries; critical alerts still reach Slack through the optional direct route |
 | PostgreSQL is down for everything else | Nothing can be recorded, and the error handler cannot write either; n8n's execution history shows the failures |
@@ -251,7 +251,7 @@ Run them with `task dc -- exec postgres psql -U postgres -d incidents -c "..."`.
 Each entry says what was decided, why, and what it costs.
 
 1. **The AI recommends, a deterministic policy decides.** See "Who decides what". Cost: the AI cannot be the clever part of the remediation; it explains, rules act.
-2. **State lives in PostgreSQL, never in a running workflow.** A Slack click starts a fresh execution that reads the row. n8n can restart mid-incident without losing anything. Cost: more SQL than a workflow that just waits.
+2. **State lives in PostgreSQL.** A Slack click starts a fresh execution that reads the row. n8n can restart mid-incident without losing anything. Cost: more SQL than a workflow that just waits.
 3. **Guards run inside one SQL statement.** A workflow editing mistake cannot skip a guard that is not in the workflow.
 4. **Alerting does not depend on n8n.** Prometheus and Alertmanager stay in the cluster, and critical alerts can go straight to Slack. n8n runs outside the cluster, so a cluster failure does not take down the responder.
 5. **n8n calls the Kubernetes REST API with ServiceAccount tokens.** No `kubectl`, no kubeconfig, no Execute Command node. Two identities: read-only for diagnosis, a narrow write identity used only by the remediation workflows. This is how an external automation platform would be granted access in production, and the calls return structured JSON.
