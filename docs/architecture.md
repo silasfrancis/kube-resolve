@@ -75,7 +75,7 @@ Everything the platform needs is in `compose/`, started with `task stack:up`.
 | `n8n` | n8n Community Edition 2.x with the workflows; version pinned in `.env` |
 | `cloudflared` | Outbound tunnel to Cloudflare so Slack can reach two webhook paths without any inbound port on the host |
 
-The repository packages the platform as Docker Compose because n8n and PostgreSQL need little more. Nothing in the workflows depends on where n8n runs, so the same workflows can also run in an n8n instance deployed inside your cluster; only the Compose packaging is provided here.
+The repository packages the platform as Docker Compose, because n8n and PostgreSQL are all it needs to run. Nothing in the workflows depends on where n8n runs, so the same workflows can also run in an n8n instance deployed inside your cluster; only the Compose packaging is provided here.
 
 **Networks.** `backend` is an internal network with no route out; only PostgreSQL lives there. n8n is on `backend` and on `edge`, which gives it outbound access to Slack, Gemini and your cluster. cloudflared is on `edge` only, so it has no path to PostgreSQL.
 
@@ -100,7 +100,7 @@ See cloudflared config in `compose/cloudflared/config.yaml`
 
 ## Workflows
 
-There are 18 workflows, numbered 01 to 18. Workflow `08` is exported as three files (restart, scale and rollback), so `workflows/exports/` holds 20 files. They are built in the n8n editor and exported to `workflows/exports/`. Code-node logic is JavaScript in `workflows/code/`, queries are in `workflows/sql/`.
+There are 20 workflows. They are built in the n8n editor and exported to `workflows/exports/`. Code-node logic is JavaScript in `workflows/code/`, queries are in `workflows/sql/`.
 
 ![KubeResolve workflows](images/kube-resolve-workflows.png)
 
@@ -113,7 +113,9 @@ There are 18 workflows, numbered 01 to 18. Workflow `08` is exported as three fi
 | 05 | policy | called | the decision, with reasons |
 | 06 | notify | called | Slack alert, updates, approval buttons, results |
 | 07 | approval-callback | webhook (Slack) | verify the click, check approver, expiry and state, start the action |
-| 08 | remediate-restart, -scale, -rollback | called | one action each, guards in one SQL statement |
+| 08a | remediate-restart | called | restart a Deployment, guards in one SQL statement |
+| 08b | remediate-scale | called | scale a Deployment up one step, guards in one SQL statement |
+| 08c | remediate-rollback | called | roll a Deployment back one revision, guards in one SQL statement |
 | 09 | verify | called | wait, re-check the workload and the alert, resolve or escalate |
 | 10 | error-handler | error trigger | record failures of the automation, post to Slack |
 | 11 | escalation-timer | schedule, every minute | expire approvals, escalate stale incidents |
