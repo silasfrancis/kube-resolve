@@ -49,7 +49,7 @@ The platform treats the sandbox like any other cluster: it is reached through an
    task cluster:api-check          # expect HTTP 200
    ```
    If the stack was already running before the cluster existed, run `task stack:up` again.
-4. Continue with [runbook.md](runbook.md) Part 3 (tunnel, if you want Slack buttons to work), Part 4 (Slack app), Part 5 (credentials from [n8n-credentials.md](n8n-credentials.md), import, publish) and Part 6 (policy). Skip Parts 2.1 to 2.6: the sandbox did them. Use these values in `17 settings`:
+4. Continue with [runbook.md](runbook.md) Part 3 (tunnel, if you want Slack buttons to work), Part 4 (Slack app), Part 5 (import the package, credentials from [n8n-credentials.md](n8n-credentials.md), publish) and Part 6 (policy). Skip Parts 2.1 to 2.6: the sandbox did them. Use these values in `17 settings`:
 
    | Setting | Sandbox value |
    |---|---|

@@ -8,7 +8,7 @@ KubeResolve keeps its state in PostgreSQL and its credentials in n8n, encrypted 
 |---|---|---|
 | **n8n encryption key** | `compose/secrets/n8n_encryption_key` | Without it the credentials stored in n8n cannot be read, even from a good database dump. Keep a copy somewhere other than the dumps, for example a password manager |
 | **Databases** | `task db:backup` | The incident store (`incidents`) and n8n's own data (`n8n`: workflows, credentials, execution history) |
-| **Workflows** | `workflows/exports/` in Git | Export from the n8n editor after every change. Credentials are never exported |
+| **Workflows** | `workflows/package/kube-resolve.n8np` and `workflows/exports/` in Git | Export from the n8n editor after every change, and rebuild the package ([workflows/package/README.md](../workflows/package/README.md)). Credentials are never exported |
 | **Configuration** | `.env`, `compose/secrets/` (including `cloudflared-credentials.json` and the Slack signing secret), the policy | Secrets are not in Git. The policy is in Git |
 
 The Cloudflare tunnel credentials can also be recreated by running `scripts/cloudflared-tunnel.sh` again.
@@ -50,7 +50,7 @@ It restores the newest incident-store dump into a scratch database, compares row
    ```
    Do not restore the n8n dump without the original encryption key.
 4. Load the policy again: `python3 scripts/policy.py validate && bash scripts/policy-seed.sh`.
-5. In the n8n editor check that the workflows are published, the credentials open without errors, and `17 settings` has the right addresses. If the key was lost, recreate the credentials ([n8n-credentials.md](n8n-credentials.md)) and re-import the workflows from `workflows/exports/`.
+5. In the n8n editor check that the workflows are published, the credentials open without errors, and `17 settings` has the right addresses. If the key was lost, recreate the credentials ([n8n-credentials.md](n8n-credentials.md)) and re-import the workflows with the n8n package (`npx @n8n/cli package import --file=workflows/package/kube-resolve.n8np`, [runbook.md](runbook.md), Part 5.1).
 6. Tunnel: if the tunnel credentials file is gone, run `scripts/cloudflared-tunnel.sh` again. If the host's address changed, check that Alertmanager still reaches n8n and Slack still reaches the webhook host.
 
 The incident store is history and audit data. If you lose it, the platform still works from empty: alerts that are still firing create incidents again when Alertmanager re-sends them (its repeat interval, 4 hours by default), and cooldown and attempt counters start again.

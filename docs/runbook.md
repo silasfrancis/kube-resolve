@@ -29,7 +29,7 @@ If you would rather try the platform on a throwaway cluster first, do [testing.m
 | A domain managed by Cloudflare | For the Slack callbacks and the protected editor. Any HTTPS proxy that forwards two paths works instead; see Part 3 |
 | A Gemini API key | Optional. Get one in Google AI Studio |
 
-**Create the n8n credentials from [n8n-credentials.md](n8n-credentials.md) before you import the workflows.** The workflows will not run without them. Part 5 tells you when.
+**Have the values for the n8n credentials in [n8n-credentials.md](n8n-credentials.md) ready.** The workflows will not run without them. If you import the package, it creates them as empty placeholders and Part 5 tells you when to fill them in.
 
 How the parts fit together:
 
@@ -252,14 +252,39 @@ curl -i https://<editor host>/                  # redirect to the Access login
 
 ## Part 5: n8n
 
-### 5.1 Credentials
+### 5.1 Import the workflows and credentials
 
-Create every credential in [n8n-credentials.md](n8n-credentials.md) with exactly the names given there.
+**Recommended: import the n8n package.** [`workflows/package/kube-resolve.n8np`](../workflows/package/kube-resolve.n8np) is an [n8n package](https://docs.n8n.io/build/manage-workflows/n8n-packages.md) that holds all 20 workflows and the seven credentials in one file, so one command replaces twenty imports. n8n packages need n8n 2.27.0 or newer.
 
-### 5.2 Import and link the workflows
+1. In the editor open **Settings, n8n API** and create an API key as the owner. Keep it out of Git.
+2. From the repository root, on any machine that can reach your n8n, run:
 
-1. In the editor choose **Workflows**, then import each file in `workflows/exports/` (20 files). Credentials are never part of an export.
-2. Imported workflows refer to each other by workflow ID, and the IDs can change on import, so a link can end up pointing at the wrong workflow or at nothing. **Do not skip this step: open each workflow in the table below and check that every Execute Workflow node points at the right workflow by name.** Also open any node that shows a credential warning and select the matching credential.
+   ```bash
+   export N8N_URL=<address of your n8n>
+   export N8N_API_KEY=<your API key>
+   npx @n8n/cli package import --file=workflows/package/kube-resolve.n8np
+   ```
+
+   `N8N_URL` is the base address of your n8n, the one the command line can reach, for example `https://n8n.example.com`. It must reach the n8n API directly, so an address behind a login page such as Cloudflare Access does not work. `npx` comes with Node.js, which `scripts/install-tools.sh` installs.
+
+n8n checks the whole package first. If anything blocks the import it writes nothing and lists every problem, so you can fix them and run the command again. On success you have the 20 workflows as unpublished drafts, with their IDs and the links between them kept, and the seven credentials as empty placeholders with the names used in [n8n-credentials.md](n8n-credentials.md). A package never contains secrets: n8n does not export credential data.
+
+If the command is refused with a `403`, the message names the missing API key scope or license feature. A project package needs a license that supports team projects. If you cannot use the package, import file by file instead:
+
+**Alternative: file by file.** In the editor choose **Workflows**, then import each file in `workflows/exports/` (20 files). Exports contain no credentials, so you create them yourself in 5.2.
+
+See [workflows/package/README.md](../workflows/package/README.md) for the details of the package.
+
+### 5.2 Credentials
+
+- **After a package import**, the seven credentials already exist as empty placeholders. Open each one in the **Credentials** list and fill in its values as described in [n8n-credentials.md](n8n-credentials.md). Do not rename them and do not create duplicates.
+- **After a file-by-file import**, create every credential in [n8n-credentials.md](n8n-credentials.md) with exactly the names given there, then open each node that shows a credential warning and select the matching credential.
+
+A workflow that uses a credential that is still a placeholder cannot be published (5.5).
+
+### 5.3 Check the links
+
+Workflows refer to each other by workflow ID. The package keeps the IDs, but a file-by-file import can change them, which leaves a link pointing at the wrong workflow or at nothing. **Do not skip this check: open each workflow in the table below and confirm that every Execute Workflow node points at the right workflow by name.**
 
    | Open this workflow | Check its Execute Workflow nodes point to |
    |---|---|
@@ -275,10 +300,10 @@ Create every credential in [n8n-credentials.md](n8n-credentials.md) with exactly
    | 11 escalation-timer | 13 config, 06 notify |
    | 18 thread-sync | 17 settings, 06 notify |
 
-3. Set **10 error-handler** as the Error Workflow of every other workflow (workflow settings, Error Workflow). The imported value points at an ID from the original instance.
-4. In **18 thread-sync** settings, turn off saving of successful executions: it runs every 15 seconds.
+1. Check that **10 error-handler** is the Error Workflow of every other workflow (workflow settings, Error Workflow), and set it where it is not. When the IDs changed on import, the stored value points at an ID from the original instance.
+2. In **18 thread-sync** settings, turn off saving of successful executions: it runs every 15 seconds.
 
-### 5.3 Settings
+### 5.4 Settings
 
 Open **17 settings**, node `Values`, and replace the example values with yours. This is the single place for addresses; no other workflow has them hard-coded.
 
@@ -308,9 +333,9 @@ Open **17 settings**, node `Values`, and replace the example values with yours. 
 
 The workflow checks these values on every run and fails with a clear message when one is missing or malformed.
 
-### 5.4 Publish
+### 5.5 Publish
 
-Publish all of them (all 20 imported files). A workflow that is only saved does not run, and the webhook paths are not registered until `01`, `07` and `15` are published.
+Publish all 20 workflows. Imported workflows arrive unpublished, and a workflow that is only saved does not run, and the webhook paths are not registered until `01`, `07` and `15` are published.
 
 **Check Part 5:** the executions list of `18 thread-sync` fills with a run every 15 seconds and none of them fail.
 

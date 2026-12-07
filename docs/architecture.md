@@ -100,7 +100,7 @@ See cloudflared config in `compose/cloudflared/config.yaml`
 
 ## Workflows
 
-There are 20 workflows. They are built in the n8n editor and exported to `workflows/exports/`. Code-node logic is JavaScript in `workflows/code/`, queries are in `workflows/sql/`.
+There are 20 workflows. They are built in the n8n editor and exported to `workflows/exports/` and bundled as one n8n package in `workflows/package/`. Code-node logic is JavaScript in `workflows/code/`, queries are in `workflows/sql/`.
 
 ![KubeResolve workflows](images/kube-resolve-workflows.png)
 

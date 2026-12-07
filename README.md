@@ -85,7 +85,7 @@ Watch KubeResolve handle a crash loop, a CPU saturation, a bad rollout and a `/i
 |---|---|
 | `compose/` | Docker Compose platform: n8n, PostgreSQL, migrations, cloudflared |
 | `db/migrations/` | versioned SQL for the incident store |
-| `workflows/` | `exports/` (importable n8n workflows), `code/` (Code-node JavaScript), `sql/` (queries), `ai/prompts/` (reference copy of the AI prompt), `specs/` (workflow specifications) |
+| `workflows/` | `exports/` (importable n8n workflows), `package/` (the n8n package: all workflows and credential placeholders in one file), `code/` (Code-node JavaScript), `sql/` (queries), `ai/prompts/` (reference copy of the AI prompt), `specs/` (workflow specifications) |
 | `policies/` | the remediation policy and its JSON Schema |
 | `k8s/` | cluster manifests: namespaces, RBAC, alert rules, Helm values, test workloads, load-test Jobs |
 | `slack/` | Slack app manifest |
