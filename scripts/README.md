@@ -8,7 +8,6 @@ through `lib.sh`, Docker Compose and the Taskfile read the same file.
 
 | Script | Where | Purpose |
 |---|---|---|
-| `preflight.sh` | VM | Read-only: arch, resources, firewall state, outbound reachability (incl. Cloudflare 7844) |
 | `install-tools.sh` | VM | Base packages, Docker Engine + Compose, kind, kubectl, helm, task (versions from `.env`) |
 | `install-tools.sh --pc` | PC | Base packages and the `cloudflared` CLI only |
 | `cloudflared-tunnel.sh` | PC | Cloudflare login, create tunnel + DNS records, write the UUID into `config.yaml`, save the credentials locally |

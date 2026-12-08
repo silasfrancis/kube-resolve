@@ -80,7 +80,7 @@ conflict and your VM IP stays exposed).
 **On the VM**
 1. `cp .env.example .env` and review it. Use the same `SUBDOMAIN`, `EDITOR_SUBDOMAIN` and
    `DOMAIN_NAME` on your PC.
-2. `bash scripts/preflight.sh`, then `bash scripts/install-tools.sh` (Docker + Compose, kind,
+2. `bash scripts/install-tools.sh` (Docker + Compose, kind,
    kubectl, helm, task). Log out and back in so the docker group applies.
 
 **On your PC** (the Cloudflare login needs a browser)

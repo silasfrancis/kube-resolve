@@ -1,6 +1,6 @@
 # Architecture
 
-KubeResolve is a responder that sits next to your cluster, not inside it. It listens for alerts, investigates through the Kubernetes API, decides with a policy, and acts through the same API with narrowly scoped tokens. This document covers what the pieces are, how they connect, how the platform runs, and where its limits are.
+KubeResolve is a responder that sits next to your cluster. It listens for alerts, investigates through the Kubernetes API, decides with a policy, and acts through the same API with narrowly scoped tokens. This document covers what the pieces are, how they connect, how the platform runs, and where its limits are.
 
 How decisions, approvals and verification behave is in [system.md](system.md). How to install it is in [runbook.md](runbook.md).
 
@@ -21,7 +21,7 @@ How decisions, approvals and verification behave is in [system.md](system.md). H
 ## Design principles
 
 1. **The AI recommends, a policy decides.** The model analyses evidence and presents it to a person. A policy file written by people decides what may run. Anything the policy does not allow is never done.
-2. **State lives in PostgreSQL, never in a running workflow.** Incidents, approvals, cooldowns and attempt counts are rows. A Slack click starts a fresh execution that reads the row, so nothing waits open for a human and a restart of n8n loses nothing.
+2. **State lives in PostgreSQL.** Incidents, approvals, cooldowns and attempt counts are rows. A Slack click starts a fresh execution that reads the row, so nothing waits open for a human and a restart of n8n loses nothing.
 3. **Guards sit in the database.** Kill switch, allowlist, cooldown, attempt limit, approval validity and scale bounds are checked in one SQL statement, so a mistake in a workflow cannot skip them.
 4. **Alerting does not depend on the responder.** Prometheus and Alertmanager stay in the cluster. Critical alerts and a heartbeat can also go straight to Slack when n8n is down.
 5. **Least privilege toward the cluster.** One read-only identity for diagnosis and one narrow write identity used only by the remediation workflows. No kubeconfig, no `kubectl`, no shell access from n8n.
@@ -35,7 +35,7 @@ There are two sides.
 | Side | Runs | Role |
 |---|---|---|
 | **Platform** (one Linux host, Docker Compose) | n8n, PostgreSQL 16, cloudflared | The responder: workflows, incident store, Slack callbacks |
-| **Your cluster** | Prometheus, Alertmanager, Loki and a log shipper, kube-state-metrics, the workloads, two ServiceAccounts | The thing being watched and repaired |
+| **Your cluster** | Prometheus, Alertmanager, Loki and a log shipper, kube-state-metrics, the workloads, two ServiceAccounts | The workloads being watched and repaired |
 
 The two sides only need to see each other over the network. The platform host does not have to be in the cluster's network zone, but it does have to reach the cluster's API server, Prometheus and Loki, and Alertmanager has to reach n8n.
 
@@ -43,7 +43,7 @@ The two sides only need to see each other over the network. The platform host do
 
 | Need | Used for |
 |---|---|
-| The API server URL and its CA certificate | Every Kubernetes call. TLS is verified against the CA (loaded into n8n through `NODE_EXTRA_CA_CERTS`) |
+| The API server URL and its CA certificate | Every Kubernetes call. TLS is verified against the CA (loaded into n8n through the `NODE_EXTRA_CA_CERTS` environment variable) |
 | Two ServiceAccount tokens (`n8n-diagnose`, `n8n-remediate`) | Read-only diagnosis; patching Deployments |
 | A Prometheus URL | Alert state, restarts, CPU and replica metrics |
 | A Loki URL | Application logs |
@@ -60,7 +60,7 @@ The first four are entered once, in the `17 settings` workflow and in n8n creden
 | n8n | Prometheus, Loki | HTTP queries; no credential is sent |
 | n8n | Gemini | HTTPS, redacted evidence only |
 | n8n | Slack | Slack Web API to post and edit messages |
-| Slack | n8n | Button clicks and `/investigate`, through the tunnel, signature verified on every request |
+| Slack | n8n | Approval button clicks and `/investigate`, through the tunnel, signature verified on every request |
 | Alertmanager | Slack | Optional direct route for critical alerts and the Watchdog heartbeat, independent of n8n |
 | n8n | PostgreSQL | Internal Compose network only |
 
@@ -75,13 +75,13 @@ Everything the platform needs is in `compose/`, started with `task stack:up`.
 | `n8n` | n8n Community Edition 2.x with the workflows; version pinned in `.env` |
 | `cloudflared` | Outbound tunnel to Cloudflare so Slack can reach two webhook paths without any inbound port on the host |
 
-The repository packages the platform as Docker Compose because n8n and PostgreSQL need little more. Nothing in the workflows depends on where n8n runs, so the same workflows can also run in an n8n deployed inside your cluster; only the Compose packaging is provided here.
+The repository packages the platform as Docker Compose, because n8n and PostgreSQL are all it needs to run. Nothing in the workflows depends on where n8n runs, so the same workflows can also run in an n8n instance deployed inside your cluster; only the Compose packaging is provided here.
 
 **Networks.** `backend` is an internal network with no route out; only PostgreSQL lives there. n8n is on `backend` and on `edge`, which gives it outbound access to Slack, Gemini and your cluster. cloudflared is on `edge` only, so it has no path to PostgreSQL.
 
 **Database roles.** `migrator` owns the schema and is used only by migrations. `n8n_app` is what workflows use at run time: SELECT, INSERT and UPDATE, no DELETE and no schema changes. n8n's own database has a separate role.
 
-**Secrets.** Generated by `task secrets` into `compose/secrets/` (git-ignored) and passed to the containers as Docker secrets, never as environment variables. The n8n encryption key in that folder protects every credential stored in n8n.
+**Secrets.** Generated by `task secrets` into `compose/secrets/` (git-ignored) and passed to the containers as Docker secrets. The n8n encryption key in that folder protects every credential stored in n8n (the generated encryption key should be copied and stored securely as it is will be needed for recovery, should the need arise).
 
 **n8n hardening.** The Execute Command node is disabled, environment variables are not readable from Code nodes, file access is restricted, telemetry is off, and execution history is pruned after 14 days. The n8n port is bound to the host's loopback interface by default; publish it on a private address if Alertmanager runs elsewhere (see the runbook).
 
@@ -96,9 +96,11 @@ Cloudflare Tunnel publishes two hostnames:
 
 No inbound port is open on the host. Any HTTPS reverse proxy that forwards only those two paths to `n8n:5678` can replace the tunnel.
 
+See cloudflared config in `compose/cloudflared/config.yaml`
+
 ## Workflows
 
-There are 18 workflows, numbered 01 to 18. Workflow `08` is exported as three files (restart, scale and rollback), so `workflows/exports/` holds 20 files. They are built in the n8n editor and exported to `workflows/exports/`. Code-node logic is JavaScript in `workflows/code/`, queries are in `workflows/sql/`.
+There are 20 workflows. They are built in the n8n editor and exported to `workflows/exports/` and bundled as one n8n package in `workflows/package/`. Code-node logic is JavaScript in `workflows/code/`, queries are in `workflows/sql/`.
 
 ![KubeResolve workflows](images/kube-resolve-workflows.png)
 
@@ -111,7 +113,9 @@ There are 18 workflows, numbered 01 to 18. Workflow `08` is exported as three fi
 | 05 | policy | called | the decision, with reasons |
 | 06 | notify | called | Slack alert, updates, approval buttons, results |
 | 07 | approval-callback | webhook (Slack) | verify the click, check approver, expiry and state, start the action |
-| 08 | remediate-restart, -scale, -rollback | called | one action each, guards in one SQL statement |
+| 08a | remediate-restart | called | restart a Deployment, guards in one SQL statement |
+| 08b | remediate-scale | called | scale a Deployment up one step, guards in one SQL statement |
+| 08c | remediate-rollback | called | roll a Deployment back one revision, guards in one SQL statement |
 | 09 | verify | called | wait, re-check the workload and the alert, resolve or escalate |
 | 10 | error-handler | error trigger | record failures of the automation, post to Slack |
 | 11 | escalation-timer | schedule, every minute | expire approvals, escalate stale incidents |

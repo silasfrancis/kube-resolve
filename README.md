@@ -29,7 +29,7 @@ It runs as a set of [n8n](https://n8n.io) workflows with PostgreSQL as the incid
 
 1. `03 diagnose` reads pods, events, logs, rollout history and metrics from the Kubernetes API, Prometheus and Loki. It only reads, and it removes secrets from what it collects.
 2. `04 ai-analyze` sends that redacted evidence to Gemini and gets back a structured hypothesis: the likely cause, the evidence behind it and a suggested action. The answer is checked against a schema before it is used.
-3. `05 policy` makes the decision from the rules in `policy.yaml`. The decision is one of: act automatically, ask for approval in Slack, report only, or escalate. The AI can make a decision safer. It can never make it riskier.
+3. `05 policy` makes the decision from the rules in `policies/kube-resolve/policy.yaml`. The decision is one of: act automatically, ask for approval in Slack, report only, or escalate. The AI can make a decision safer. It can never make it riskier.
 4. If a person has to approve, Slack shows **Approve** and **Reject** buttons. Clicks arrive at `07 approval`, which checks the Slack signature, the approver list and the expiry.
 5. `16 remediate` picks one of three actions: restart a Deployment, scale it up by one step, or roll it back to its previous revision. Each action has its own workflow (`08`) whose guards (kill switch, allowlist, cooldown, attempt limit, replica bounds) run inside a single SQL statement.
 6. `09 verify` waits and checks again: was the action applied, are the pods Ready, have restarts stopped, has the alert cleared. The incident ends as resolved, or it is escalated to a person.
@@ -59,7 +59,7 @@ It runs as a set of [n8n](https://n8n.io) workflows with PostgreSQL as the incid
 
 ## See it in action
 
-Watch KubeResolve handle a crash loop, a CPU saturation, a bad rollout and a `/investigate` request: [demo videos](PLAYLIST_LINK). Each video is described in [docs/demo.md](docs/demo.md).
+Watch KubeResolve handle a crash loop, a CPU saturation, a bad rollout and a `/investigate` request: [demo videos](https://youtube.com/playlist?list=PLa5Sc-lRubMc&si=Q6yOFb5m89MSG8oY). Each video is described in [docs/demo.md](docs/demo.md).
 
 ## Get started
 
@@ -85,7 +85,7 @@ Watch KubeResolve handle a crash loop, a CPU saturation, a bad rollout and a `/i
 |---|---|
 | `compose/` | Docker Compose platform: n8n, PostgreSQL, migrations, cloudflared |
 | `db/migrations/` | versioned SQL for the incident store |
-| `workflows/` | `exports/` (importable n8n workflows), `code/` (Code-node JavaScript), `sql/` (queries), `ai/prompts/` (reference copy of the AI prompt), `specs/` (workflow specifications) |
+| `workflows/` | `exports/` (importable n8n workflows), `package/` (the n8n package: all workflows and credential placeholders in one file), `code/` (Code-node JavaScript), `sql/` (queries), `ai/prompts/` (reference copy of the AI prompt), `specs/` (workflow specifications) |
 | `policies/` | the remediation policy and its JSON Schema |
 | `k8s/` | cluster manifests: namespaces, RBAC, alert rules, Helm values, test workloads, load-test Jobs |
 | `slack/` | Slack app manifest |

@@ -1,6 +1,6 @@
 # n8n credentials
 
-The workflows use seven credentials. **Create all of them, with exactly these names, before you import or publish the workflows** ([runbook.md](runbook.md), Part 5). Credentials are never part of a workflow export, so every installation creates its own.
+The workflows use seven credentials. **Every one of them must exist, with exactly these names and filled in, before you publish the workflows** ([runbook.md](runbook.md), Part 5). The n8n package creates them as empty placeholders when you import it; a file-by-file import does not create them at all. Secrets are never part of a package or an export, so every installation fills in its own.
 
 Secrets never go into a workflow, a Code node, `.env` or Git. Code nodes cannot read environment variables on purpose; anything secret comes from a credential.
 
@@ -105,6 +105,6 @@ Only the HMAC secret field is filled in. If you rotate the signing secret in Sla
 
 ## After creating them
 
-1. Import the workflows and, for any node that still shows a credential warning, open it and pick the credential by name ([runbook.md](runbook.md), Part 5.2).
+1. For any node that still shows a credential warning, open it and pick the credential by name ([runbook.md](runbook.md), Part 5.2).
 2. Make sure no node uses a credential that is not on this list. Every Postgres node uses `incident-store`; only `Restart`, `Scale` and `Rollback` use `k8s-remediate`.
 3. If you restore n8n's database on another host, keep the same `compose/secrets/n8n_encryption_key`; otherwise the stored credentials cannot be decrypted and must be created again ([recovery.md](recovery.md)).
